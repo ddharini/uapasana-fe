@@ -31,7 +31,8 @@ import {
   type Place,
 } from "@/features/accommodation/types"
 import { useRegistrations } from "@/features/registrations/api"
-import { canReview, isAdmin, useSession } from "@/lib/auth-client"
+import { useCan } from "@/lib/access"
+import { useSession } from "@/lib/auth-client"
 
 const number = new Intl.NumberFormat("en-IN")
 
@@ -176,7 +177,9 @@ function Places({
 export function Accommodation() {
   const { data: session } = useSession()
   const role = session?.user.role
-  const reviewer = canReview(role)
+  const can = useCan()
+  // Giving rooms and taking them back; also who sees the coordinators' links.
+  const reviewer = can("accommodation.rooms")
   const mandalScope =
     role === "sanchalak" ? (session?.user.mandal ?? undefined) : undefined
   const accommodation = useAccommodation()
@@ -210,12 +213,20 @@ export function Accommodation() {
 
   const { places, mandalStays: stays } = accommodation.data
   const placeById = new Map(places.map((p) => [p.id, p]))
+  const linkFor = new Map(
+    (accommodation.data.coordinators ?? []).map((c) => [c.mobile, c])
+  )
+  const idsFor = new Map(
+    (accommodation.data.idProgress ?? []).map((p) => [p.mandal, p])
+  )
   // Registrations only add "people asking"; the screen works without them.
   const asking = registrations.data
     ? peopleAskingByMandal(registrations.data)
     : undefined
+  // The server scopes a sanchalak to their own mandal's rooms whatever they hold.
   const canReport = (stay: MandalStay) =>
-    reviewer || (role === "sanchalak" && session?.user.mandal === stay.mandal)
+    can("accommodation.occupancy") &&
+    (role !== "sanchalak" || session?.user.mandal === stay.mandal)
 
   const shownPlaces = mandalScope
     ? places.filter((p) => stays.some((s) => s.placeId === p.id))
@@ -266,7 +277,7 @@ export function Accommodation() {
                 Give rooms
               </Button>
             )}
-            {isAdmin(role) && (
+            {can("accommodation.places") && (
               <Link
                 to="/accommodation/places/new"
                 className={buttonVariants({ variant: "outline", size: "lg" })}
@@ -386,6 +397,27 @@ export function Accommodation() {
                           </span>
                         )}
                       </span>
+                      {(() => {
+                        // Adults' IDs, collected by the coordinators on their links.
+                        const ids = idsFor.get(mandal)
+                        if (!ids || ids.adults === 0) return null
+                        return (
+                          <span className="text-2xs text-muted-foreground tabular-nums">
+                            ID added for{" "}
+                            <span
+                              className={cn(
+                                "font-medium",
+                                ids.withId === ids.adults
+                                  ? "text-primary"
+                                  : "text-foreground"
+                              )}
+                            >
+                              {ids.withId} of {ids.adults}
+                            </span>{" "}
+                            {ids.adults === 1 ? "adult" : "adults"}
+                          </span>
+                        )
+                      })()}
                     </div>
                     {reviewer && (
                       <Button
@@ -412,6 +444,7 @@ export function Accommodation() {
                           }
                           onEdit={() => setOpen({ kind: "edit", stay })}
                           onReport={() => setOpen({ kind: "report", stay })}
+                          link={linkFor.get(stay.coordinatorMobile)}
                         />
                       ))}
                     </div>

@@ -6,7 +6,8 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { RegistrationConfirmation } from "@/features/registrations/components"
 import { RegistrationForm } from "@/features/registrations/form/RegistrationForm"
 import type { Registration } from "@/features/registrations/types"
-import { canVouchInPerson, useSession } from "@/lib/auth-client"
+import { useCan } from "@/lib/access"
+import { useSession } from "@/lib/auth-client"
 
 /**
  * The team registering someone at the desk or over the phone. Same form as the
@@ -15,6 +16,7 @@ import { canVouchInPerson, useSession } from "@/lib/auth-client"
  */
 export function NewRegistration() {
   const { data: session } = useSession()
+  const can = useCan()
   const [, setParams] = useSearchParams()
   const [saved, setSaved] = React.useState<Registration>()
   // Remounting the form is the simplest way to clear every field and step.
@@ -57,7 +59,7 @@ export function NewRegistration() {
           key={formKey}
           source="staff"
           onRegistered={setSaved}
-          allowInPerson={canVouchInPerson(session?.user.role)}
+          allowInPerson={can("registrations.vouch")}
           lockedMandal={session?.user.role === "sanchalak" ? (session.user.mandal ?? undefined) : undefined}
         />
       )}

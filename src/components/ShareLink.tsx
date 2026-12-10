@@ -10,6 +10,9 @@ import * as React from "react"
 import { QrCodeDialog } from "@/components/QrCodeDialog"
 import { Button, buttonVariants } from "@/components/ui/button"
 
+/** Where a WhatsApp message wants the form's link, if not at its end. */
+const LINK = "{link}"
+
 /**
  * A public form's link, with the ways the team hands it on: copy, WhatsApp,
  * a QR code to print or post, and open. On the Registrations and Guests
@@ -29,7 +32,11 @@ export function ShareLink({
   description: string
   /** The form's path, e.g. "/register". */
   path: string
-  /** The WhatsApp message; the link is added at its end. */
+  /**
+   * The WhatsApp message. The link goes where `{link}` is written, or at the
+   * end when it is not — a long notice reads better with the form link in the
+   * middle, under the line that asks people to fill it in.
+   */
   whatsappText: string
   /** For screen readers: what the open button opens. */
   openLabel: string
@@ -76,7 +83,11 @@ export function ShareLink({
           {copied ? "Copied" : "Copy link"}
         </Button>
         <a
-          href={`https://wa.me/?text=${encodeURIComponent(`${whatsappText}\n${url}`)}`}
+          href={`https://wa.me/?text=${encodeURIComponent(
+            whatsappText.includes(LINK)
+              ? whatsappText.replace(LINK, url)
+              : `${whatsappText}\n${url}`
+          )}`}
           target="_blank"
           rel="noreferrer"
           className={buttonVariants({ variant: "outline", size: "lg" })}

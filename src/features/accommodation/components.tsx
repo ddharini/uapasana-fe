@@ -1,19 +1,96 @@
 import {
+  RiCheckLine,
   RiEditLine,
+  RiFileCopyLine,
   RiGroupLine,
   RiPhoneLine,
   RiWhatsappLine,
 } from "@remixicon/react"
 import { cn } from "cn"
+import * as React from "react"
 import { Link } from "react-router"
 
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Badge, Progress } from "@/components/ui/primitives"
 import { formatCreatedAt } from "@/features/registrations/format"
 import { formatMobile } from "@/lib/phone"
 
 import { occupancyOf, roomList } from "./mandal-stays"
-import { ROOM_KINDS, type MandalStay, type Place, type RoomKind } from "./types"
+import {
+  ROOM_KINDS,
+  type CoordinatorLink,
+  type MandalStay,
+  type Place,
+  type RoomKind,
+} from "./types"
+
+/** The full address of a coordinator's link, on whatever site this screen is. */
+const coordinatorUrl = (link: CoordinatorLink) =>
+  `${window.location.origin}/coordinator/${link.linkKey}`
+
+/**
+ * The coordinator's own link — copy it, or send it to their WhatsApp. Opening
+ * it asks for a code sent to their number, so it is safe in a chat, but useless
+ * to anyone else.
+ */
+export function CoordinatorLinkRow({
+  link,
+  name,
+}: {
+  link: CoordinatorLink
+  name: string
+}) {
+  const [copied, setCopied] = React.useState(false)
+  const url = coordinatorUrl(link)
+  const message = [
+    `${name}, here is your link for your mandal's accommodation.`,
+    "Open it to see your rooms and add the ID of each adult staying in them. It asks for a code we send to this number on WhatsApp.",
+    url,
+  ].join("\n\n")
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md bg-muted/60 px-2.5 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span className="text-2xs font-medium">Coordinator link</span>
+        <span className="text-3xs text-muted-foreground">
+          {link.lastSeenAt
+            ? `Last used ${formatCreatedAt(link.lastSeenAt)}`
+            : "Not opened yet"}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <Button
+          size="sm"
+          variant="outline"
+          className="bg-background"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(url)
+              setCopied(true)
+              setTimeout(() => setCopied(false), 2000)
+            } catch {
+              // Clipboard refused (http, or permission): WhatsApp still works.
+            }
+          }}
+        >
+          {copied ? <RiCheckLine /> : <RiFileCopyLine />}
+          {copied ? "Copied" : "Copy link"}
+        </Button>
+        <a
+          href={`https://wa.me/${link.mobile.replace(/\D/g, "")}?text=${encodeURIComponent(message)}`}
+          target="_blank"
+          rel="noreferrer"
+          className={cn(
+            buttonVariants({ size: "sm", variant: "outline" }),
+            "bg-background"
+          )}
+        >
+          <RiWhatsappLine />
+          Send on WhatsApp
+        </a>
+      </div>
+    </div>
+  )
+}
 
 export function RoomKindBadge({ kind }: { kind: RoomKind }) {
   return (
@@ -78,9 +155,12 @@ export function MandalStayCard({
   canReport,
   onEdit,
   onReport,
+  link,
 }: {
   stay: MandalStay
   place?: Place
+  /** The coordinator's link, for staff and admins. */
+  link?: CoordinatorLink
   /** What the card is titled with: the mandal (on a place's page) or the place (under a mandal). */
   heading?: "mandal" | "place"
   canEdit: boolean
@@ -130,6 +210,8 @@ export function MandalStayCard({
         </span>
         <Contact name={stay.coordinatorName} mobile={stay.coordinatorMobile} />
       </div>
+
+      {link && <CoordinatorLinkRow link={link} name={stay.coordinatorName} />}
 
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap justify-between gap-x-3 text-2xs text-muted-foreground tabular-nums">

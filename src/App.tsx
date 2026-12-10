@@ -3,7 +3,8 @@ import * as React from "react"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 
 import { AppShell } from "@/components/layout/AppShell"
-import { isAdmin, isStaff, useSession } from "@/lib/auth-client"
+import { type Permission, useAccess } from "@/lib/access"
+import { isTeam, useSession } from "@/lib/auth-client"
 import { AccessPending } from "@/routes/AccessPending"
 
 /**
@@ -37,13 +38,23 @@ const EditRegistration = page(
   "EditRegistration"
 )
 const GuestEditor = page(() => import("@/routes/GuestEditor"), "GuestEditor")
+const CoordinatorPage = page(
+  () => import("@/routes/CoordinatorPage"),
+  "CoordinatorPage"
+)
 const GuestRegister = page(
   () => import("@/routes/GuestRegister"),
   "GuestRegister"
 )
 const Guests = page(() => import("@/routes/Guests"), "Guests")
+const Vastra = page(() => import("@/routes/Vastra"), "Vastra")
+const VastraRegister = page(
+  () => import("@/routes/VastraRegister"),
+  "VastraRegister"
+)
 const Login = page(() => import("@/routes/Login"), "Login")
 const Logs = page(() => import("@/routes/Logs"), "Logs")
+const Permissions = page(() => import("@/routes/Permissions"), "Permissions")
 const NewRegistration = page(
   () => import("@/routes/NewRegistration"),
   "NewRegistration"
@@ -86,9 +97,9 @@ const queryClient = new QueryClient({
 })
 
 /**
- * Lets staff through to the registration desk.
+ * Lets the team (Super Admin, Admin, Sanchalak) through to the desk.
  *
- * Signed out goes to the login screen. Signed in without a staff role (anyone
+ * Signed out goes to the login screen. Signed in without a team role (anyone
  * can create an account there) stops at a waiting screen: the API would refuse
  * every request anyway, and an empty dashboard full of errors explains nothing.
  */
@@ -100,19 +111,35 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   // /login on a hard refresh.
   if (isPending) return null
   if (!session) return <Navigate to="/login" replace />
-  if (!isStaff(session.user.role)) return <AccessPending />
+  if (!isTeam(session.user.role)) return <AccessPending />
 
   return <>{children}</>
 }
 
 /**
- * Admin-only screens, inside the staff area. Staff who follow a link here land
- * on the dashboard instead. This only hides the screen — every admin endpoint
- * checks the role again on the server.
+ * A screen that needs one permission (lib/access.ts). Without it, the person
+ * lands on the overview. This only hides the screen — every endpoint checks
+ * the permission again on the server.
  */
-function RequireAdmin({ children }: { children: React.ReactNode }) {
+function RequirePermission({
+  permission,
+  children,
+}: {
+  permission: Permission
+  children: React.ReactNode
+}) {
+  const access = useAccess()
+  // Wait for the answer rather than bouncing someone who does have it.
+  if (access.isPending) return null
+  if (!access.data?.permissions.includes(permission))
+    return <Navigate to="/" replace />
+  return <>{children}</>
+}
+
+/** The Super Admin's screens. Not a permission: nothing on the grid gives them. */
+function RequireSuperAdmin({ children }: { children: React.ReactNode }) {
   const { data: session } = useSession()
-  if (!isAdmin(session?.user.role)) return <Navigate to="/" replace />
+  if (session?.user.role !== "super_admin") return <Navigate to="/" replace />
   return <>{children}</>
 }
 
@@ -133,6 +160,12 @@ export function App() {
             <Route path="/schedule" element={<PublicSchedule />} />
             {/* Public: shared with devotees bringing day guests. */}
             <Route path="/guests/register" element={<GuestRegister />} />
+            {/* Public, in Gujarati: the Dashabdi outfits form, shared with the
+                Ahmedabad mandal only. */}
+            <Route path="/vastra/register" element={<VastraRegister />} />
+            {/* Public: a mandal coordinator's own link, opened with a WhatsApp
+                code (src/features/coordinator). */}
+            <Route path="/coordinator/:key" element={<CoordinatorPage />} />
             {/* Public: an invitee may not have an account yet. */}
             <Route path="/invite/:token" element={<AcceptInvite />} />
             <Route
@@ -143,111 +176,182 @@ export function App() {
               }
             >
               <Route index element={<Dashboard />} />
-              <Route path="registrations" element={<Registrations />} />
-              <Route path="registrations/new" element={<NewRegistration />} />
+              <Route
+                path="registrations"
+                element={
+                  <RequirePermission permission="registrations.view">
+                    <Registrations />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="registrations/new"
+                element={
+                  <RequirePermission permission="registrations.create">
+                    <NewRegistration />
+                  </RequirePermission>
+                }
+              />
               <Route
                 path="registrations/:id"
-                element={<RegistrationDetail />}
+                element={
+                  <RequirePermission permission="registrations.view">
+                    <RegistrationDetail />
+                  </RequirePermission>
+                }
               />
               <Route
                 path="registrations/:id/edit"
-                element={<EditRegistration />}
+                element={
+                  <RequirePermission permission="registrations.edit">
+                    <EditRegistration />
+                  </RequirePermission>
+                }
               />
-              <Route path="accommodation" element={<Accommodation />} />
-              <Route path="guests" element={<Guests />} />
-              <Route path="guests/new" element={<GuestEditor />} />
-              <Route path="guests/:id/edit" element={<GuestEditor />} />
+              <Route
+                path="accommodation"
+                element={
+                  <RequirePermission permission="accommodation.view">
+                    <Accommodation />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="guests"
+                element={
+                  <RequirePermission permission="guests.view">
+                    <Guests />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="guests/new"
+                element={
+                  <RequirePermission permission="guests.view">
+                    <GuestEditor />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="guests/:id/edit"
+                element={
+                  <RequirePermission permission="guests.view">
+                    <GuestEditor />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="vastra"
+                element={
+                  <RequirePermission permission="vastra.view">
+                    <Vastra />
+                  </RequirePermission>
+                }
+              />
               <Route
                 path="accommodation/places/new"
                 element={
-                  <RequireAdmin>
+                  <RequirePermission permission="accommodation.places">
                     <PlaceEditor />
-                  </RequireAdmin>
+                  </RequirePermission>
                 }
               />
               <Route
                 path="accommodation/places/:id"
-                element={<AccommodationPlace />}
+                element={
+                  <RequirePermission permission="accommodation.view">
+                    <AccommodationPlace />
+                  </RequirePermission>
+                }
               />
               <Route
                 path="accommodation/places/:id/edit"
                 element={
-                  <RequireAdmin>
+                  <RequirePermission permission="accommodation.places">
                     <PlaceEditor />
-                  </RequireAdmin>
+                  </RequirePermission>
                 }
               />
               <Route
                 path="admin"
                 element={
-                  <RequireAdmin>
+                  <RequirePermission permission="team.view">
                     <AdminTeam />
-                  </RequireAdmin>
+                  </RequirePermission>
+                }
+              />
+              {/* Super Admin only: the grid, per-person exceptions, and the log. */}
+              <Route
+                path="admin/permissions"
+                element={
+                  <RequireSuperAdmin>
+                    <Permissions />
+                  </RequireSuperAdmin>
                 }
               />
               <Route
                 path="admin/reports"
                 element={
-                  <RequireAdmin>
+                  <RequirePermission permission="reports.view">
                     <Reports />
-                  </RequireAdmin>
+                  </RequirePermission>
                 }
               />
               <Route
                 path="admin/assistant"
                 element={
-                  <RequireAdmin>
+                  <RequirePermission permission="assistant.use">
                     <Assistant />
-                  </RequireAdmin>
+                  </RequirePermission>
                 }
               />
               <Route
                 path="admin/logs"
                 element={
-                  <RequireAdmin>
+                  <RequirePermission permission="logs.view">
                     <Logs />
-                  </RequireAdmin>
+                  </RequirePermission>
                 }
               />
               <Route
                 path="admin/whatsapp"
                 element={
-                  <RequireAdmin>
+                  <RequirePermission permission="whatsapp.view">
                     <WhatsApp />
-                  </RequireAdmin>
+                  </RequirePermission>
                 }
               />
               <Route
                 path="admin/messages"
                 element={
-                  <RequireAdmin>
+                  <RequirePermission permission="messages.send">
                     <SendMessages />
-                  </RequireAdmin>
+                  </RequirePermission>
                 }
               />
               <Route
                 path="admin/messages/new"
                 element={
-                  <RequireAdmin>
+                  <RequirePermission permission="messages.send">
                     <NewMessage />
-                  </RequireAdmin>
+                  </RequirePermission>
                 }
               />
               <Route
                 path="admin/messages/:id"
                 element={
-                  <RequireAdmin>
+                  <RequirePermission permission="messages.send">
                     <MessageDetail />
-                  </RequireAdmin>
+                  </RequirePermission>
                 }
               />
               {/* The editor. Devotees see the published copy at /schedule. */}
               <Route
                 path="admin/schedule"
                 element={
-                  <RequireAdmin>
+                  <RequirePermission permission="schedule.edit">
                     <Schedule />
-                  </RequireAdmin>
+                  </RequirePermission>
                 }
               />
             </Route>

@@ -8,12 +8,15 @@ import type { BroadcastStatus, RecipientStatus } from "./api"
 /** The message as it will look on a phone: header, body, footer, buttons. */
 export function MessageBubble({
   header,
+  image,
   body,
   footer,
   buttons = [],
   className,
 }: {
   header?: string
+  /** A picture header: its address (an object URL), or "" for one not chosen yet. */
+  image?: string
   body: string
   footer?: string
   buttons?: string[]
@@ -27,6 +30,14 @@ export function MessageBubble({
       )}
     >
       <div className="max-w-md overflow-hidden rounded-md bg-white shadow-sm dark:bg-[#202c33]">
+        {image !== undefined &&
+          (image ? (
+            <img src={image} alt="" className="w-full object-cover" />
+          ) : (
+            <div className="flex aspect-video items-center justify-center bg-black/5 text-2xs text-[#667781] dark:bg-white/5">
+              Picture goes here
+            </div>
+          ))}
         <div className="flex flex-col gap-1.5 px-3 py-2">
           {header && <p className="text-xs font-semibold">{header}</p>}
           <p className="text-xs/relaxed break-words whitespace-pre-wrap">

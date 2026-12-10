@@ -21,7 +21,7 @@ import {
   DialogHeader,
 } from "@/components/ui/dialog"
 import { Badge, Skeleton } from "@/components/ui/primitives"
-import { canReview, useSession } from "@/lib/auth-client"
+import { useCan } from "@/lib/access"
 import { formatMobile } from "@/lib/phone"
 import { formatTime } from "@/lib/time"
 
@@ -344,8 +344,8 @@ export function RegistrationQuickView({
   onChange: (next: QuickViewState) => void
 }) {
   const { data: registrations, isPending } = useRegistrations()
-  const { data: session } = useSession()
-  const reviewer = canReview(session?.user.role)
+  const can = useCan()
+  const reviewer = can("registrations.status")
 
   const index = state ? state.queue.indexOf(state.id) : -1
   const go = (step: number) => {

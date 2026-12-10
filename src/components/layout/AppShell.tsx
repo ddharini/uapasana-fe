@@ -6,11 +6,13 @@ import {
   RiGroupLine,
   RiHistoryLine,
   RiHotelBedLine,
+  RiKey2Line,
   RiLogoutBoxRLine,
   RiMenuLine,
   RiPieChart2Line,
   RiSendPlaneLine,
   RiShieldUserLine,
+  RiShirtLine,
   RiSparkling2Line,
   RiWhatsappLine,
 } from "@remixicon/react"
@@ -22,7 +24,8 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/primitives"
 import { EVENT, formatEventRange } from "@/config/event"
-import { isAdmin, roleLabel, signOut, useSession } from "@/lib/auth-client"
+import { type Permission, useCan, useIsSuperAdmin } from "@/lib/access"
+import { isTeam, roleLabel, signOut, useSession } from "@/lib/auth-client"
 
 type NavItem = {
   to: string
@@ -31,15 +34,26 @@ type NavItem = {
   icon: typeof RiDashboardLine
   /** Also active on the pages under it (a place under Accommodation). */
   nested?: boolean
+  /** Shown only to people who hold it (lib/access.ts). */
+  permission?: Permission
+  /** Shown only to the Super Admin. */
+  superAdmin?: boolean
 }
 
 const NAV: NavItem[] = [
-  { to: "/", label: "Overview", short: "Home", icon: RiDashboardLine },
+  {
+    to: "/",
+    label: "Overview",
+    short: "Home",
+    icon: RiDashboardLine,
+    permission: "registrations.view",
+  },
   {
     to: "/registrations",
     label: "Registrations",
     short: "Devotees",
     icon: RiFileList3Line,
+    permission: "registrations.view",
     // Also lit on a registration and on the new-registration form, which is
     // reached from this screen's "New registration" button.
     nested: true,
@@ -50,6 +64,7 @@ const NAV: NavItem[] = [
     short: "Stay",
     icon: RiHotelBedLine,
     nested: true,
+    permission: "accommodation.view",
   },
 ]
 
@@ -64,6 +79,14 @@ const EXTRA_NAV: NavItem[] = [
     short: "Guests",
     icon: RiGroupLine,
     nested: true,
+    permission: "guests.view",
+  },
+  {
+    to: "/vastra",
+    label: "Outfits",
+    short: "Outfits",
+    icon: RiShirtLine,
+    permission: "vastra.view",
   },
 ]
 
@@ -73,20 +96,29 @@ const ADMIN_NAV: NavItem[] = [
     label: "Assistant",
     short: "Assistant",
     icon: RiSparkling2Line,
+    permission: "assistant.use",
   },
   {
     to: "/admin/reports",
     label: "Reports",
     short: "Reports",
     icon: RiPieChart2Line,
+    permission: "reports.view",
   },
   {
     to: "/admin/schedule",
     label: "Schedule",
     short: "Schedule",
     icon: RiCalendarScheduleLine,
+    permission: "schedule.edit",
   },
-  { to: "/admin/logs", label: "Logs", short: "Logs", icon: RiHistoryLine },
+  {
+    to: "/admin/logs",
+    label: "Logs",
+    short: "Logs",
+    icon: RiHistoryLine,
+    permission: "logs.view",
+  },
   {
     to: "/admin/messages",
     label: "Send messages",
@@ -94,14 +126,29 @@ const ADMIN_NAV: NavItem[] = [
     icon: RiSendPlaneLine,
     // Also lit while writing a new message and on a past send.
     nested: true,
+    permission: "messages.send",
   },
   {
     to: "/admin/whatsapp",
     label: "WhatsApp",
     short: "WhatsApp",
     icon: RiWhatsappLine,
+    permission: "whatsapp.view",
   },
-  { to: "/admin", label: "Team", short: "Team", icon: RiShieldUserLine },
+  {
+    to: "/admin",
+    label: "Team",
+    short: "Team",
+    icon: RiShieldUserLine,
+    permission: "team.view",
+  },
+  {
+    to: "/admin/permissions",
+    label: "Permissions",
+    short: "Permissions",
+    icon: RiKey2Line,
+    superAdmin: true,
+  },
 ]
 
 function SignOutButton() {
@@ -146,7 +193,7 @@ function SignedInAs() {
   return (
     <span className="hidden max-w-48 items-center gap-1.5 text-2xs text-muted-foreground md:flex">
       <span className="truncate">{session.user.name}</span>
-      {(session.user.role === "admin" || session.user.role === "sanchalak") && (
+      {isTeam(session.user.role) && (
         <Badge variant="outline">
           {roleLabel(session.user.role, session.user.mandal)}
         </Badge>
@@ -286,11 +333,13 @@ function PhoneNav({ main, more }: { main: NavItem[]; more: NavItem[] }) {
  * can sit just above it.
  */
 export function AppShell() {
-  const { data: session } = useSession()
-  const more = isAdmin(session?.user.role)
-    ? [...EXTRA_NAV, ...ADMIN_NAV]
-    : EXTRA_NAV
-  const nav = [...NAV, ...more]
+  const can = useCan()
+  const superAdmin = useIsSuperAdmin()
+  const shown = (item: NavItem) =>
+    item.superAdmin ? superAdmin : !item.permission || can(item.permission)
+  const main = NAV.filter(shown)
+  const more = [...EXTRA_NAV, ...ADMIN_NAV].filter(shown)
+  const nav = [...main, ...more]
 
   // The header's height as --app-header-h, for anything that sticks just
   // below it (BackLink). Measured, since it is taller from `sm` up where the
@@ -380,7 +429,7 @@ export function AppShell() {
         </React.Suspense>
       </main>
 
-      <PhoneNav main={NAV} more={more} />
+      <PhoneNav main={main} more={more} />
     </div>
   )
 }

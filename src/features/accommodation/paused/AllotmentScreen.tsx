@@ -58,7 +58,8 @@ import { useRegistrations } from "@/features/registrations/api"
 import { StatusBadge } from "@/features/registrations/components"
 import { displayName } from "@/features/registrations/format"
 import type { Registration } from "@/features/registrations/types"
-import { canReview, isAdmin, useSession } from "@/lib/auth-client"
+import { useCan } from "@/lib/access"
+import { useSession } from "@/lib/auth-client"
 
 const VIEWS = {
   to_allot: "To allot",
@@ -445,7 +446,8 @@ function SendAll({ index, rows }: { index: AccommodationIndex; rows: Row[] }) {
 export function AllotmentScreen() {
   const { data: session } = useSession()
   const role = session?.user.role
-  const reviewer = canReview(role)
+  const can = useCan()
+  const reviewer = can("accommodation.rooms")
   const scope = role === "sanchalak" ? session?.user.mandal : undefined
   // Polled, so registrations confirmed meanwhile appear under To allot.
   const registrations = useRegistrations({ poll: true })
@@ -559,7 +561,7 @@ export function AllotmentScreen() {
         actions={
           <>
             {reviewer && <SendAll index={index} rows={rows} />}
-            {isAdmin(role) && (
+            {can("accommodation.places") && (
               <Link
                 to="/accommodation/places/new"
                 className={buttonVariants({ variant: "outline", size: "lg" })}

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { api } from "@/lib/api"
+import type { IdDocType } from "@/features/coordinator/api"
+import { api, fetchImage } from "@/lib/api"
 
 import type {
   AccommodationData,
@@ -117,3 +118,35 @@ export function useSaveOccupancy(id: string) {
     onSettled: refresh,
   })
 }
+
+/** An ID held for one person, as admins see it (upasana-be src/lib/stay-ids.ts). */
+export type HeldId = {
+  memberId: string
+  docType: IdDocType
+  photos: number
+  uploadedAt: string
+  uploadedByName: string
+}
+
+/**
+ * The IDs coordinators added for one registration's people. Admins only — the
+ * server refuses anyone else — so it runs only when `enabled`.
+ */
+export function useRegistrationIds(registrationId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["registration-ids", registrationId],
+    queryFn: () =>
+      api.get<HeldId[]>(`/accommodation/ids/registrations/${registrationId}`),
+    enabled,
+  })
+}
+
+/** One ID photo for an admin, as an object URL. Each look is logged on the server. */
+export const adminIdPhoto = (
+  registrationId: string,
+  memberId: string,
+  index: number
+) =>
+  fetchImage(
+    `/accommodation/ids/${registrationId}/${encodeURIComponent(memberId)}/photos/${index}`
+  )

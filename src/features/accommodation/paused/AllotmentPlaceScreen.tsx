@@ -45,7 +45,8 @@ import {
 } from "./types"
 import { useRegistrations } from "@/features/registrations/api"
 import { GENDERS } from "@/features/registrations/types"
-import { isAdmin, useSession } from "@/lib/auth-client"
+import { useCan } from "@/lib/access"
+import { useSession } from "@/lib/auth-client"
 import { formatMobile } from "@/lib/phone"
 
 /** One row per person, for the guest house's own list. */
@@ -107,6 +108,7 @@ function downloadCsv(place: Place, index: AccommodationIndex) {
 export function AllotmentPlaceScreen() {
   const { id = "" } = useParams()
   const { data: session } = useSession()
+  const can = useCan()
   const registrations = useRegistrations()
   const accommodation = useAccommodation()
   const [openRoomId, setOpenRoomId] = React.useState<string>()
@@ -165,7 +167,7 @@ export function AllotmentPlaceScreen() {
 
   const nights = placeNights(place, index)
   const scoped = session?.user.role === "sanchalak"
-  const editable = isAdmin(session?.user.role)
+  const editable = can("accommodation.places")
   const openRoom = place.rooms.find((r) => r.id === openRoomId)
 
   return (
@@ -199,7 +201,7 @@ export function AllotmentPlaceScreen() {
               <RiDownload2Line />
               CSV
             </Button>
-            {isAdmin(session?.user.role) && (
+            {can("accommodation.places") && (
               <Link
                 to={`/accommodation/places/${place.id}/edit`}
                 className={buttonVariants({ variant: "outline", size: "lg" })}

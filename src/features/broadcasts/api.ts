@@ -21,6 +21,8 @@ import { api } from "@/lib/api"
 export type TemplateLanguage = {
   code: string
   header?: string
+  /** The header is a picture: the send needs one (JPEG or PNG, under 5 MB). */
+  headerImage?: boolean
   body: string
   footer?: string
   buttons: string[]
@@ -61,7 +63,18 @@ export type BroadcastInput = {
   variables: VariableSpec[]
   picks: Pick[]
   summary: string
+  /** For a template with an image header. `data` is base64 without the `data:` prefix. */
+  image?: HeaderImage
 }
+
+export type HeaderImage = {
+  data: string
+  mimeType: "image/jpeg" | "image/png"
+  filename: string
+}
+
+/** Meta's limit for an image header. */
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 export type Skipped = {
   noNumber: number

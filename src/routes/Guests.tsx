@@ -27,7 +27,8 @@ import {
   type GuestVisit,
 } from "@/features/guests/api"
 import { formatCreatedAt } from "@/features/registrations/format"
-import { canReview, useSession } from "@/lib/auth-client"
+import { useCan } from "@/lib/access"
+import { useSession } from "@/lib/auth-client"
 import { formatMobile } from "@/lib/phone"
 
 const number = new Intl.NumberFormat("en-IN")
@@ -257,6 +258,7 @@ function VisitCard({
  */
 export function Guests() {
   const { data: session } = useSession()
+  const can = useCan()
   const sanchalak = session?.user.role === "sanchalak"
   const { data: visits, isPending, isError, error, refetch } = useGuestVisits()
   const [params, setParams] = useSearchParams()
@@ -409,7 +411,7 @@ export function Guests() {
                   key={visit.id}
                   visit={visit}
                   day={day}
-                  canDelete={canReview(session?.user.role)}
+                  canDelete={can("guests.delete")}
                 />
               ))}
             </ul>

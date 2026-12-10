@@ -22,10 +22,12 @@ import { Field, Input, Textarea } from "@/components/ui/input"
 import { Card, EmptyState, Skeleton } from "@/components/ui/primitives"
 import { NativeSelect } from "@/components/ui/select"
 import {
+  MAX_IMAGE_BYTES,
   useEstimate,
   useSendBroadcast,
   useTemplateCatalogue,
   type BroadcastInput,
+  type HeaderImage,
   type Estimate,
   type TemplateCatalogue,
   type VariableSource,
@@ -293,6 +295,37 @@ export function NewMessage() {
   const [templateName, setTemplateName] = React.useState("")
   const [languageCode, setLanguageCode] = React.useState("")
   const [variables, setVariables] = React.useState<VariableSpec[]>([])
+  // The picture for a template with an image header, and an address to show
+  // it in the preview. Kept when switching templates: it is the same send.
+  const [image, setImage] = React.useState<HeaderImage & { url: string }>()
+  const [imageError, setImageError] = React.useState("")
+  const chooseImage = (file: File | undefined) => {
+    setImageError("")
+    if (!file) return
+    if (file.type !== "image/jpeg" && file.type !== "image/png") {
+      setImageError("Choose a JPEG or PNG picture.")
+      return
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setImageError("The picture must be under 5 MB.")
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const dataUrl = String(reader.result)
+      setImage((current) => {
+        if (current) URL.revokeObjectURL(current.url)
+        return {
+          data: dataUrl.slice(dataUrl.indexOf(",") + 1),
+          mimeType: file.type as HeaderImage["mimeType"],
+          filename: file.name,
+          url: URL.createObjectURL(file),
+        }
+      })
+    }
+    reader.onerror = () => setImageError("Could not read that picture.")
+    reader.readAsDataURL(file)
+  }
   const templates = catalogue.data?.templates ?? []
   const template =
     templates.find((t) => t.name === templateName) ?? templates[0]
@@ -316,6 +349,7 @@ export function NewMessage() {
       current.map((value, i) => (i === index ? spec : value))
     )
 
+  const missingImage = !!language?.headerImage && !image
   const missingText = variables.some(
     (v) => v.source === "text" && !cleanParam(v.text)
   )
@@ -343,6 +377,15 @@ export function NewMessage() {
           template: template.name,
           language: language.code,
           variables,
+          ...(language.headerImage && image
+            ? {
+                image: {
+                  data: image.data,
+                  mimeType: image.mimeType,
+                  filename: image.filename,
+                },
+              }
+            : {}),
           picks: picked.map(({ registration, member }) => ({
             registrationId: registration.id,
             memberId: member.id,
@@ -676,6 +719,22 @@ export function NewMessage() {
               </div>
             ))}
 
+            {language.headerImage && (
+              <Field
+                label="Picture"
+                required
+                hint="This template starts with a picture. JPEG or PNG, under 5 MB. Every message of this send carries it."
+                error={imageError || undefined}
+              >
+                <Input
+                  type="file"
+                  accept="image/jpeg,image/png"
+                  onChange={(e) => chooseImage(e.target.files?.[0])}
+                  aria-invalid={!!imageError}
+                />
+              </Field>
+            )}
+
             <div className="flex flex-col gap-1.5">
               <p className="text-2xs text-muted-foreground">
                 Preview
@@ -683,6 +742,7 @@ export function NewMessage() {
               </p>
               <MessageBubble
                 header={language.header}
+                image={language.headerImage ? (image?.url ?? "") : undefined}
                 body={preview ?? ""}
                 footer={language.footer}
                 buttons={language.buttons}
@@ -706,6 +766,7 @@ export function NewMessage() {
             !template ||
             picked.length === 0 ||
             missingText ||
+            missingImage ||
             estimate.isPending
           }
         >
@@ -716,6 +777,11 @@ export function NewMessage() {
       {missingText && picked.length > 0 && template && (
         <p className="-mt-2 text-right text-2xs text-muted-foreground">
           Type the text for every blank first.
+        </p>
+      )}
+      {missingImage && picked.length > 0 && (
+        <p className="-mt-2 text-right text-2xs text-muted-foreground">
+          Choose the picture first.
         </p>
       )}
 

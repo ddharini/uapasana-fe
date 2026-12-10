@@ -43,13 +43,13 @@ const ROLE_OPTIONS = [
   {
     value: "admin" as const,
     label: "Admin",
-    description: "Everything, including inviting others.",
+    description: "Whatever the Admin role is given on the Permissions screen.",
     icon: <RiShieldUserLine />,
   },
   {
     value: "sanchalak" as const,
     label: "Mandal sanchalak",
-    description: "Registers and edits their own mandal's devotees.",
+    description: "Their own mandal's devotees only. A mandal may have several.",
     icon: <RiTeamLine />,
   },
 ]
@@ -94,10 +94,13 @@ export function AddAdminDialog({
   open,
   onOpenChange,
   delivery,
+  roles,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   delivery: Delivery
+  /** The roles this person may invite: admins only from the Super Admin. */
+  roles: TeamRole[]
 }) {
   const [created, setCreated] = React.useState<CreatedInvite>()
 
@@ -116,6 +119,7 @@ export function AddAdminDialog({
         ) : (
           <InviteStep
             delivery={delivery}
+            roles={roles}
             onCreated={setCreated}
             onCancel={() => close(false)}
           />
@@ -127,10 +131,12 @@ export function AddAdminDialog({
 
 function InviteStep({
   delivery,
+  roles,
   onCreated,
   onCancel,
 }: {
   delivery: Delivery
+  roles: TeamRole[]
   onCreated: (created: CreatedInvite) => void
   onCancel: () => void
 }) {
@@ -140,7 +146,8 @@ function InviteStep({
   const [email, setEmail] = React.useState("")
   const [country, setCountry] = React.useState<string>(DEFAULT_COUNTRY_CODE)
   const [mobile, setMobile] = React.useState("")
-  const [role, setRole] = React.useState<TeamRole>("admin")
+  const [role, setRole] = React.useState<TeamRole>(roles[0] ?? "sanchalak")
+  const roleOptions = ROLE_OPTIONS.filter((o) => roles.includes(o.value))
   const [mandal, setMandal] = React.useState("")
   const [error, setError] = React.useState<string>()
   const [mandalError, setMandalError] = React.useState<string>()
@@ -189,18 +196,20 @@ function InviteStep({
         description="They get a link to sign in and accept."
       />
       <DialogBody>
-        <Field label="Role" required>
-          <ChoiceGroup
-            name="role"
-            value={role}
-            onChange={(next) => {
-              setRole(next)
-              createInvite.reset()
-            }}
-            options={ROLE_OPTIONS}
-            className="grid-cols-1 sm:grid-cols-2"
-          />
-        </Field>
+        {roleOptions.length > 1 && (
+          <Field label="Role" required>
+            <ChoiceGroup
+              name="role"
+              value={role}
+              onChange={(next) => {
+                setRole(next)
+                createInvite.reset()
+              }}
+              options={roleOptions}
+              className="grid-cols-1 sm:grid-cols-2"
+            />
+          </Field>
+        )}
 
         {role === "sanchalak" && (
           <Field

@@ -36,32 +36,20 @@ export const authClient = createAuthClient({
 export const { signIn, signUp, signOut, useSession } = authClient
 
 /**
- * Roles that may use the staff screens. Matches `requireStaff` on the backend.
- * A sanchalak sees only their own mandal there; the server enforces it.
+ * Roles on the team: Super Admin, Admin, Sanchalak (Staff was removed on
+ * 2026-12-10). Matches `requireTeam` on the backend. Anyone else signed in
+ * waits at AccessPending. What each may then do is a permission — see
+ * `useCan` in lib/access.ts — and a sanchalak sees only their own mandal,
+ * which the server enforces.
  */
-export function isStaff(role: string | null | undefined) {
-  return role === "staff" || role === "admin" || role === "sanchalak"
+export function isTeam(role: string | null | undefined) {
+  return role === "super_admin" || role === "admin" || role === "sanchalak"
 }
 
-/** May check in, cancel and restore. Matches `requireReviewer` on the backend. */
-export function canReview(role: string | null | undefined) {
-  return role === "staff" || role === "admin"
-}
-
-/** May vouch for a contact's number in person instead of an OTP. */
-export function canVouchInPerson(role: string | null | undefined) {
-  return role === "sanchalak" || role === "admin"
-}
-
-/** "Admin", "Sanchalak · Surat", … for showing who someone is. */
+/** "Super Admin", "Admin", "Sanchalak · Surat", … for showing who someone is. */
 export function roleLabel(role: string | null | undefined, mandal?: string | null) {
-  if (role === "sanchalak") return mandal ? `Sanchalak · ${mandal}` : "Sanchalak"
+  if (role === "super_admin") return "Super Admin"
   if (role === "admin") return "Admin"
-  if (role === "staff") return "Staff"
+  if (role === "sanchalak") return mandal ? `Sanchalak · ${mandal}` : "Sanchalak"
   return "No access"
-}
-
-/** May manage the admin team. Matches `requireAdmin` on the backend. */
-export function isAdmin(role: string | null | undefined) {
-  return role === "admin"
 }

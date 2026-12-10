@@ -1,4 +1,8 @@
-import { RiEditLine, RiWheelchairLine } from "@remixicon/react"
+import {
+  RiEditLine,
+  RiShieldCheckLine,
+  RiWheelchairLine,
+} from "@remixicon/react"
 import * as React from "react"
 import { Link, useParams } from "react-router"
 
@@ -14,9 +18,22 @@ import {
   Skeleton,
 } from "@/components/ui/primitives"
 import { EVENT } from "@/config/event"
-import { useAccommodation } from "@/features/accommodation/api"
+import {
+  adminIdPhoto,
+  useAccommodation,
+  useRegistrationIds,
+  type HeldId,
+} from "@/features/accommodation/api"
 import { Contact } from "@/features/accommodation/components"
 import type { AccommodationData } from "@/features/accommodation/types"
+import { ID_DOC_TYPES } from "@/features/coordinator/api"
+import { IdPhoto } from "@/features/coordinator/IdDialog"
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogHeader,
+} from "@/components/ui/dialog"
 // PAUSED 2026-10-11 — per-person room allotment (rooms now go to mandals).
 // import { RegistrationStay } from "@/features/accommodation/paused/RegistrationStay"
 // import { indexAccommodation } from "@/features/accommodation/paused/rules"
@@ -44,7 +61,7 @@ import {
   nightsBetween,
   wantsBed,
 } from "@/features/registrations/stay"
-import { canReview, isAdmin, useSession } from "@/lib/auth-client"
+import { useCan } from "@/lib/access"
 import { formatMobile } from "@/lib/phone"
 import { formatTime } from "@/lib/time"
 import {
@@ -130,7 +147,14 @@ function MandalRooms({
 
 export function RegistrationDetail() {
   const { id = "" } = useParams()
-  const { data: session } = useSession()
+  const can = useCan()
+  // IDs coordinators added for the hotel: only with `ids.view` (others see
+  // counts on the Accommodation screen, never a photo).
+  const heldIds = useRegistrationIds(id, can("ids.view"))
+  const [shownId, setShownId] = React.useState<{
+    held: HeldId
+    name: string
+  }>()
   const {
     data: registration,
     isPending,
@@ -186,8 +210,8 @@ export function RegistrationDetail() {
 
   const r = registration
   const primary = r.members[0]
-  // Only the seva team checks in and cancels; a sanchalak edits.
-  const reviewer = canReview(session?.user.role)
+  // Checking in and cancelling is its own permission; a sanchalak edits.
+  const reviewer = can("registrations.status")
   const split = hasSplitSchedule(r)
   const males = r.members.filter((m) => m.gender === "male").length
 
@@ -211,7 +235,7 @@ export function RegistrationDetail() {
                 {" "}
                 · changed {formatCreatedAt(r.editedAt)} by{" "}
                 {r.editedByName ?? "the team"}
-                {isAdmin(session?.user.role) && (
+                {can("logs.view") && (
                   <>
                     {" "}
                     ·{" "}
@@ -325,6 +349,20 @@ export function RegistrationDetail() {
                       {formatStay(m.departure)}
                     </div>
                   )}
+                  {(() => {
+                    const held = heldIds.data?.find((h) => h.memberId === m.id)
+                    if (!held) return null
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setShownId({ held, name: m.fullName })}
+                        className="inline-flex items-center gap-1 self-start text-2xs/relaxed text-primary hover:underline"
+                      >
+                        <RiShieldCheckLine className="size-3.5" />
+                        ID: {ID_DOC_TYPES[held.docType]} · View
+                      </button>
+                    )
+                  })()}
                 </li>
               )
             })}
@@ -517,6 +555,26 @@ export function RegistrationDetail() {
           )}
         </div>
       </div>
+
+      {shownId && (
+        <Dialog open onOpenChange={(open) => !open && setShownId(undefined)}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader
+              title={`${shownId.name} · ${ID_DOC_TYPES[shownId.held.docType]}`}
+              description={`Added by ${shownId.held.uploadedByName}, ${formatCreatedAt(shownId.held.uploadedAt)}. Opening it is logged.`}
+            />
+            <DialogBody className="gap-3">
+              {Array.from({ length: shownId.held.photos }, (_, i) => (
+                <IdPhoto
+                  key={i}
+                  alt={`${shownId.name}'s ID, ${i === 0 ? "front" : "back"}`}
+                  load={() => adminIdPhoto(r.id, shownId.held.memberId, i)}
+                />
+              ))}
+            </DialogBody>
+          </DialogContent>
+        </Dialog>
+      )}
     </>
   )
 }

@@ -43,7 +43,14 @@ export class ApiError extends Error {
 
 type Envelope<T> = { success: boolean; data?: T; message?: string; code?: string }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/**
+ * One request, unwrapped. Exported for the few callers that need their own
+ * headers — the coordinator's link carries a bearer token, not a cookie.
+ */
+export async function request<T>(
+  path: string,
+  init: RequestInit = {}
+): Promise<T> {
   const response = await fetch(`${BASE_URL}${path}`, {
     ...init,
     credentials: "include",
@@ -87,3 +94,31 @@ export const api = {
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
 }
 
+/**
+ * An image the API only hands over to someone allowed to see it — an ID photo.
+ * Fetched rather than put in an `<img src>`, so it goes with the session (or
+ * the coordinator's token) even when the API is on another origin, and an
+ * error comes back as an ApiError instead of a broken image. Returns an
+ * object URL; revoke it when done.
+ */
+export async function fetchImage(path: string, headers?: HeadersInit) {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    credentials: "include",
+    headers,
+    cache: "no-store",
+  })
+  if (!response.ok) {
+    let body: Envelope<unknown> | undefined
+    try {
+      body = (await response.json()) as Envelope<unknown>
+    } catch {
+      // Not JSON: the status is all there is.
+    }
+    throw new ApiError(
+      body?.message ?? `Request failed (${response.status})`,
+      response.status,
+      body?.code
+    )
+  }
+  return URL.createObjectURL(await response.blob())
+}

@@ -7,7 +7,8 @@ import { EmptyState, Skeleton } from "@/components/ui/primitives"
 import { useRegistration } from "@/features/registrations/api"
 import { displayName } from "@/features/registrations/format"
 import { RegistrationForm } from "@/features/registrations/form/RegistrationForm"
-import { canVouchInPerson, useSession } from "@/lib/auth-client"
+import { useCan } from "@/lib/access"
+import { useSession } from "@/lib/auth-client"
 
 /**
  * `/registrations/:id/edit`: a team member changing a saved registration —
@@ -19,6 +20,7 @@ export function EditRegistration() {
   const { id = "" } = useParams()
   const navigate = useNavigate()
   const { data: session } = useSession()
+  const can = useCan()
   const {
     data: registration,
     isPending,
@@ -68,7 +70,7 @@ export function EditRegistration() {
         key={registration.id}
         source="staff"
         editing={{ registration, as: "desk" }}
-        allowInPerson={canVouchInPerson(session?.user.role)}
+        allowInPerson={can("registrations.vouch")}
         lockedMandal={
           session?.user.role === "sanchalak"
             ? (session.user.mandal ?? undefined)

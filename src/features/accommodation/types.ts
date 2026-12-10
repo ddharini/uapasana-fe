@@ -81,10 +81,29 @@ export type MandalStay = {
   updatedAt: string
 }
 
+/**
+ * A coordinator's private link (upasana-be src/lib/coordinators.ts). Derived
+ * from their number, so it is the same link every time it is copied. Sent to
+ * staff and admins only.
+ */
+export type CoordinatorLink = {
+  mobile: string
+  /** The `:key` in `/coordinator/:key`. */
+  linkKey: string
+  /** When they last used the link; absent if they never signed in. */
+  lastSeenAt?: string
+}
+
+/** Adults who asked for a bed, and how many have an ID in, for one mandal. */
+export type IdProgress = { mandal: string; adults: number; withId: number }
+
 export type AccommodationData = {
   places: Place[]
   /** Every mandal's for staff and admins; only their own for a sanchalak. */
   mandalStays: MandalStay[]
+  /** One per coordinator number; empty for a sanchalak. */
+  coordinators?: CoordinatorLink[]
+  idProgress?: IdProgress[]
 }
 
 /** What the place editor saves. A room without an id is new. */

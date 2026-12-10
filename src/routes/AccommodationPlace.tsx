@@ -35,7 +35,8 @@ import {
   type MandalStay,
   type Place,
 } from "@/features/accommodation/types"
-import { canReview, isAdmin, useSession } from "@/lib/auth-client"
+import { useCan } from "@/lib/access"
+import { useSession } from "@/lib/auth-client"
 import { formatMobile } from "@/lib/phone"
 
 /** One row per room, for the guest house's own list. */
@@ -93,7 +94,8 @@ export function AccommodationPlace() {
   const { id = "" } = useParams()
   const { data: session } = useSession()
   const role = session?.user.role
-  const reviewer = canReview(role)
+  const can = useCan()
+  const reviewer = can("accommodation.rooms")
   const scoped = role === "sanchalak"
   const accommodation = useAccommodation()
   const [open, setOpen] = React.useState<Open>()
@@ -143,7 +145,8 @@ export function AccommodationPlace() {
   const summary = placeSummary(place, mandalStays)
   const holder = holders(place, mandalStays)
   const canReport = (stay: MandalStay) =>
-    reviewer || (scoped && session?.user.mandal === stay.mandal)
+    can("accommodation.occupancy") &&
+    (!scoped || session?.user.mandal === stay.mandal)
   // A sanchalak is sent only their own mandal's rooms, so the rest would
   // look free; show them only theirs.
   const rooms = sortRooms(
@@ -189,7 +192,7 @@ export function AccommodationPlace() {
                 CSV
               </Button>
             )}
-            {isAdmin(role) && (
+            {can("accommodation.places") && (
               <Link
                 to={`/accommodation/places/${place.id}/edit`}
                 className={buttonVariants({ variant: "outline", size: "lg" })}
@@ -269,6 +272,9 @@ export function AccommodationPlace() {
                 canReport={canReport(stay)}
                 onEdit={() => setOpen({ kind: "edit", stay })}
                 onReport={() => setOpen({ kind: "report", stay })}
+                link={accommodation.data?.coordinators?.find(
+                  (c) => c.mobile === stay.coordinatorMobile
+                )}
               />
             ))}
           </div>

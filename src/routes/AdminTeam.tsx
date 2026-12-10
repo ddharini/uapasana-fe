@@ -1,17 +1,26 @@
-import { RiMailLine, RiSmartphoneLine, RiUserAddLine } from "@remixicon/react"
+import {
+  RiKey2Line,
+  RiMailLine,
+  RiSmartphoneLine,
+  RiUserAddLine,
+} from "@remixicon/react"
 import * as React from "react"
+import { Link } from "react-router"
 
 import { PageHeader } from "@/components/layout/AppShell"
 import { LoadError } from "@/components/LoadError"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Badge, Card, CardTitle, Skeleton } from "@/components/ui/primitives"
 import { AddAdminDialog } from "@/features/admin/AddAdminDialog"
+import { MemberDialog } from "@/features/admin/MemberDialog"
 import {
   useAdminTeam,
   useRevokeInvite,
   type Admin,
   type Invite,
+  type TeamRole,
 } from "@/features/admin/api"
+import { useCan, useIsSuperAdmin } from "@/lib/access"
 import { roleLabel, useSession } from "@/lib/auth-client"
 import { formatMobile } from "@/lib/phone"
 
@@ -33,7 +42,16 @@ function Initial({ name }: { name: string }) {
   )
 }
 
-function AdminRow({ admin, isYou }: { admin: Admin; isYou: boolean }) {
+function AdminRow({
+  admin,
+  isYou,
+  onManage,
+}: {
+  admin: Admin
+  isYou: boolean
+  /** Absent when the viewer may not manage this person. */
+  onManage?: () => void
+}) {
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <Initial name={admin.name} />
@@ -44,6 +62,9 @@ function AdminRow({ admin, isYou }: { admin: Admin; isYou: boolean }) {
           {admin.role === "sanchalak" && admin.mandal && (
             <Badge>{admin.mandal}</Badge>
           )}
+          {admin.hasExceptions && (
+            <Badge variant="outline">Own permissions</Badge>
+          )}
         </span>
         <span className="truncate text-2xs text-muted-foreground">
           {admin.email}
@@ -52,11 +73,16 @@ function AdminRow({ admin, isYou }: { admin: Admin; isYou: boolean }) {
       <span className="hidden shrink-0 text-2xs text-muted-foreground sm:inline">
         Joined {formatDate(admin.createdAt)}
       </span>
+      {onManage && (
+        <Button variant="outline" size="sm" onClick={onManage}>
+          Manage
+        </Button>
+      )}
     </li>
   )
 }
 
-function InviteRow({ invite }: { invite: Invite }) {
+function InviteRow({ invite, canRevoke }: { invite: Invite; canRevoke: boolean }) {
   const revoke = useRevokeInvite()
   const target = invite.mobile
     ? formatMobile(invite.mobile)
@@ -92,33 +118,65 @@ function InviteRow({ invite }: { invite: Invite }) {
             : `expires ${formatDate(invite.expiresAt)}`}
         </span>
       </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        disabled={revoke.isPending}
-        onClick={() => revoke.mutate(invite.id)}
-      >
-        {expired ? "Remove" : "Revoke"}
-      </Button>
+      {canRevoke && (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={revoke.isPending}
+          onClick={() => revoke.mutate(invite.id)}
+        >
+          {expired ? "Remove" : "Revoke"}
+        </Button>
+      )}
     </li>
   )
 }
 
-/** Admin only: who the admins are, who has been invited, and inviting more. */
+/**
+ * Who is on the team, who has been invited, inviting more, and managing each
+ * person. The Super Admin manages everyone else; anyone with
+ * `team.sanchalaks` manages sanchalaks only. The server checks every action
+ * again (accessController.ts).
+ */
 export function AdminTeam() {
   const { data: session } = useSession()
   const { data, isPending, isError, error, refetch } = useAdminTeam()
   const [adding, setAdding] = React.useState(false)
+  const [managing, setManaging] = React.useState<Admin | null>(null)
+  const superAdmin = useIsSuperAdmin()
+  const can = useCan()
+
+  // Which roles this viewer may invite, manage, and revoke invites for.
+  const manageable: TeamRole[] = superAdmin
+    ? ["admin", "sanchalak"]
+    : can("team.sanchalaks")
+      ? ["sanchalak"]
+      : []
+  const mayManage = (role: string) =>
+    (manageable as string[]).includes(role)
 
   const header = (
     <PageHeader
       title="Team"
-      description="Admins run everything and invite others. Mandal sanchalaks register and edit their own mandal's devotees."
+      description="The Super Admin runs everything and manages admins. Admins and mandal sanchalaks do what their role allows; a sanchalak only ever for their own mandal."
       actions={
-        <Button size="lg" onClick={() => setAdding(true)}>
-          <RiUserAddLine />
-          Invite someone
-        </Button>
+        <>
+          {superAdmin && (
+            <Link
+              to="/admin/permissions"
+              className={buttonVariants({ variant: "outline", size: "lg" })}
+            >
+              <RiKey2Line />
+              Permissions
+            </Link>
+          )}
+          {manageable.length > 0 && (
+            <Button size="lg" onClick={() => setAdding(true)}>
+              <RiUserAddLine />
+              Invite someone
+            </Button>
+          )}
+        </>
       }
     />
   )
@@ -139,6 +197,7 @@ export function AdminTeam() {
         <>
           {(
             [
+              ["Super Admin", data.admins.filter((m) => m.role === "super_admin")],
               ["Admins", data.admins.filter((m) => m.role === "admin")],
               [
                 "Mandal sanchalaks",
@@ -164,6 +223,11 @@ export function AdminTeam() {
                       key={person.id}
                       admin={person}
                       isYou={person.id === session?.user.id}
+                      onManage={
+                        person.id !== session?.user.id && mayManage(person.role)
+                          ? () => setManaging(person)
+                          : undefined
+                      }
                     />
                   ))}
                 </ul>
@@ -181,7 +245,11 @@ export function AdminTeam() {
               </div>
               <ul className="divide-y divide-border">
                 {data.invites.map((invite) => (
-                  <InviteRow key={invite.id} invite={invite} />
+                  <InviteRow
+                    key={invite.id}
+                    invite={invite}
+                    canRevoke={mayManage(invite.role)}
+                  />
                 ))}
               </ul>
             </Card>
@@ -200,6 +268,13 @@ export function AdminTeam() {
         // Until the team has loaded, assume nothing is set up: the dialog then
         // offers the share buttons, which always work.
         delivery={data?.delivery ?? { email: false, whatsapp: false }}
+        roles={manageable}
+      />
+
+      <MemberDialog
+        member={managing}
+        superAdmin={superAdmin}
+        onOpenChange={(open) => !open && setManaging(null)}
       />
     </div>
   )
