@@ -38,7 +38,13 @@ export type VastraSubmitResult = VastraOrder & {
   previous: boolean | null
 }
 
-export type VastraOrderInput = Pick<VastraOrder, "name" | "mobile" | "wants">
+export type VastraOrderInput = Pick<
+  VastraOrder,
+  "name" | "mobile" | "wants"
+> & {
+  /** From POST /otp/verify for `mobile`. Checked, not spent: family members reuse it. */
+  verificationToken: string
+}
 
 const keys = { all: ["vastra"] as const }
 

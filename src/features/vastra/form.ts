@@ -18,18 +18,31 @@ export type VastraFormValues = {
   mobile: string
   /** Unanswered until a choice is tapped: never read as "no". */
   wants: "yes" | "no" | ""
+  /** The E.164 number the WhatsApp code proved, and the proof. Empty until verified. */
+  verifiedMobile: string
+  token: string
 }
+
+/** What the next family member's form starts with: the same, already verified, number. */
+export type VastraCarry = Pick<
+  VastraFormValues,
+  "countryCode" | "mobile" | "verifiedMobile" | "token"
+>
+
+/** The number as typed is the one the code proved. */
+export const isVerified = (v: VastraFormValues) =>
+  !!v.token && v.verifiedMobile === toE164(v.countryCode, v.mobile)
 
 export type VastraFormErrors = Partial<Record<keyof VastraFormValues, string>>
 
 /** A fresh form; the number carries over for the next person in the family. */
-export const initialValues = (
-  carry?: Pick<VastraFormValues, "countryCode" | "mobile">
-): VastraFormValues => ({
+export const initialValues = (carry?: VastraCarry): VastraFormValues => ({
   name: "",
   countryCode: carry?.countryCode ?? DEFAULT_COUNTRY_CODE,
   mobile: carry?.mobile ?? "",
   wants: "",
+  verifiedMobile: carry?.verifiedMobile ?? "",
+  token: carry?.token ?? "",
 })
 
 /** Every problem at once. */
@@ -45,6 +58,8 @@ export function validate(v: VastraFormValues): VastraFormErrors {
   else {
     const problem = mobileError(v.mobile, v.countryCode)
     if (problem) errors.mobile = problem
+    else if (!isVerified(v))
+      errors.mobile = "Verify this number with the code we send on WhatsApp"
   }
 
   if (!v.wants) errors.wants = "Choose yes or no"
@@ -56,4 +71,5 @@ export const toInput = (v: VastraFormValues): VastraOrderInput => ({
   name: v.name.trim().replace(/\s+/g, " "),
   mobile: toE164(v.countryCode, v.mobile),
   wants: v.wants === "yes",
+  verificationToken: v.token,
 })
