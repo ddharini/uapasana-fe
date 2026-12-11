@@ -12,6 +12,7 @@ import {
   RiMenuLine,
   RiMessage2Line,
   RiPieChart2Line,
+  RiSmartphoneLine,
   RiSendPlaneLine,
   RiSettings3Line,
   RiShieldUserLine,
@@ -140,6 +141,14 @@ const MENUS: NavMenu[] = [
           label: "Reports",
           short: "Reports",
           icon: RiPieChart2Line,
+          permission: "reports.view",
+        },
+        {
+          // Opens full screen, away from these tabs (routes/ReportApp.tsx).
+          to: "/report-app",
+          label: "Report App",
+          short: "Report App",
+          icon: RiSmartphoneLine,
           permission: "reports.view",
         },
         {

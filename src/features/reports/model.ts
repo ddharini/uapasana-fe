@@ -1,10 +1,12 @@
 import {
-  EVENT,
   MANDALS,
   NO_MANDAL,
   OVERSEAS_MANDALS,
+  STAY_DATES,
   TIME_SLOTS,
   TRAIN_STATIONS,
+  YOUTH_MAX_AGE,
+  YOUTH_MIN_AGE,
   formatDay,
   isLocalMandal,
   type TimeSlot,
@@ -97,6 +99,26 @@ export function takesMeal(member: Member, day: string, meal: Meal) {
   return true
 }
 
+/** Every calendar day from `first` to `last`, both counted. */
+export function daysFrom(first: string, last: string) {
+  const days: string[] = []
+  for (
+    let d = Date.parse(`${first}T00:00:00Z`);
+    new Date(d).toISOString().slice(0, 10) <= last;
+    d += 86_400_000
+  )
+    days.push(new Date(d).toISOString().slice(0, 10))
+  return days
+}
+
+/**
+ * The days a person is here, arriving to leaving. Not the event days: people
+ * come the day before and go the day after, and a Swayam Sevak can be here for
+ * weeks — the kitchen cooks for all of them.
+ */
+export const stayDays = (member: Pick<Member, "arrival" | "departure">) =>
+  daysFrom(member.arrival.date, member.departure.date)
+
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                       */
 /* ------------------------------------------------------------------ */
@@ -187,6 +209,42 @@ export const leavingBy = (travel: PersonTravel): TravelMode =>
   travel.departureMode ?? travel.mode
 
 /**
+ * Where the transport team collects someone: their train station, the bus
+ * stand, or the airport for a domestic flight. Null without a pickup.
+ */
+export function pickupPlace(travel: PersonTravel): string | null {
+  if (!travel.needsPickup) return null
+  return placeOf(travel.mode, travel.station)
+}
+
+/** Where the transport team drops someone when they leave. Null without a drop. */
+export function dropPlace(travel: PersonTravel): string | null {
+  if (!travel.needsDrop) return null
+  return placeOf(leavingBy(travel), travel.departureStation)
+}
+
+const BUS_STAND = "Bus stand"
+const AIRPORT = "Airport"
+const NO_STATION = "Station not given"
+
+const placeOf = (mode: TravelMode, station: string | undefined) =>
+  mode === "train"
+    ? station || NO_STATION
+    : mode === "public_bus"
+      ? BUS_STAND
+      : mode === "flight"
+        ? AIRPORT
+        : TRAVEL_MODES[mode]
+
+/** The places a pickup or a drop can be, in the order the team reads them. */
+const PLACE_OPTIONS: Option[] = [
+  ...TRAIN_STATIONS,
+  BUS_STAND,
+  AIRPORT,
+  NO_STATION,
+].map((place) => [place, place])
+
+/**
  * How this person travels: their own way when the party travels separately,
  * else the party's. The vehicles are only on the registration's travel.
  */
@@ -231,7 +289,20 @@ export type StatusSet = keyof typeof STATUS_SETS
 
 type Option = readonly [value: string, label: string]
 
-const DAY_OPTIONS: Option[] = EVENT.days.map((day) => [day, formatDay(day)])
+/**
+ * Every day someone can be here: the day before the event to the day after
+ * (28 Jan – 2 Feb). Until 2026-12-11 these offered only the four event days,
+ * so breakfast on 28 Jan — what the kitchen asked for first — could not be
+ * counted. Day filters take any other day too (`DAY_VALUE`), for a Swayam
+ * Sevak here early for seva.
+ */
+const DAY_OPTIONS: Option[] = STAY_DATES.map((day) => [day, formatDay(day)])
+/** Nights: every stay day but the last, when everyone has gone home. */
+const NIGHT_OPTIONS: Option[] = DAY_OPTIONS.slice(0, -1)
+
+const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
+/** Any calendar day, for the day filters: what the options do not list. */
+const DAY_VALUE = { accepts: isDay, label: formatDay }
 const SLOT_OPTIONS: Option[] = SLOTS.map((slot) => [
   slot,
   TIME_SLOTS[slot].split(" (")[0],
@@ -353,10 +424,15 @@ export const FILTERS: FilterDef[] = [
     options: [
       ["yes", "Attending"],
       ["no", "Not attending"],
+      ["unanswered", `Not answered (${YOUTH_MIN_AGE} – ${YOUTH_MAX_AGE})`],
     ],
     test: ({ member }, v) =>
-      member.attendsYouthConvention != null &&
-      flag(member.attendsYouthConvention, v),
+      v === "unanswered"
+        ? member.attendsYouthConvention == null &&
+          member.age >= YOUTH_MIN_AGE &&
+          member.age <= YOUTH_MAX_AGE
+        : member.attendsYouthConvention != null &&
+          flag(member.attendsYouthConvention, v),
   },
   {
     key: "seva",
@@ -374,6 +450,7 @@ export const FILTERS: FilterDef[] = [
     group: "when",
     options: DAY_OPTIONS,
     test: ({ member }, v) => isPresentOn(member, v),
+    free: DAY_VALUE,
   },
   {
     key: "arrive",
@@ -381,6 +458,7 @@ export const FILTERS: FilterDef[] = [
     group: "when",
     options: DAY_OPTIONS,
     test: ({ member }, v) => member.arrival.date === v,
+    free: DAY_VALUE,
   },
   {
     key: "arriveSlot",
@@ -395,6 +473,7 @@ export const FILTERS: FilterDef[] = [
     group: "when",
     options: DAY_OPTIONS,
     test: ({ member }, v) => member.departure.date === v,
+    free: DAY_VALUE,
   },
   {
     key: "leaveSlot",
@@ -407,8 +486,9 @@ export const FILTERS: FilterDef[] = [
     key: "night",
     label: "Needs a bed the night of",
     group: "when",
-    options: DAY_OPTIONS.slice(0, -1),
+    options: NIGHT_OPTIONS,
     test: (person, v) => staysNight(person, v),
+    free: DAY_VALUE,
   },
   {
     key: "mealDay",
@@ -418,6 +498,7 @@ export const FILTERS: FilterDef[] = [
     // Read together with `meal`; on its own, any meal that day.
     test: ({ member }, v) =>
       (Object.keys(MEALS) as Meal[]).some((meal) => takesMeal(member, v, meal)),
+    free: DAY_VALUE,
   },
   {
     key: "meal",
@@ -427,7 +508,7 @@ export const FILTERS: FilterDef[] = [
     // With `mealDay` the pair is tested in `applyFilters`; on its own, that
     // meal on any day.
     test: ({ member }, v) =>
-      EVENT.days.some((day) => takesMeal(member, day, v as Meal)),
+      stayDays(member).some((day) => takesMeal(member, day, v as Meal)),
   },
 
   // Travel
@@ -453,6 +534,13 @@ export const FILTERS: FilterDef[] = [
     test: (p, v) => flag(tripOf(p).needsPickup, v),
   },
   {
+    key: "pickupAt",
+    label: "Pickup at",
+    group: "travel",
+    options: PLACE_OPTIONS,
+    test: (p, v) => pickupPlace(tripOf(p)) === v,
+  },
+  {
     key: "leaveBy",
     label: "Leaving by",
     group: "travel",
@@ -465,6 +553,13 @@ export const FILTERS: FilterDef[] = [
     group: "travel",
     options: YES_NO,
     test: (p, v) => flag(!!tripOf(p).needsDrop, v),
+  },
+  {
+    key: "dropAt",
+    label: "Drop at",
+    group: "travel",
+    options: PLACE_OPTIONS,
+    test: (p, v) => dropPlace(tripOf(p)) === v,
   },
   {
     key: "airport",
@@ -481,7 +576,7 @@ export const FILTERS: FilterDef[] = [
     options: [],
     test: ({ registration, member }, v) =>
       flightsOf(registration, member)?.arrival?.date === v,
-    free: { accepts: (v) => /^\d{4}-\d{2}-\d{2}$/.test(v), label: formatDay },
+    free: DAY_VALUE,
   },
 
   // Needs
@@ -505,8 +600,9 @@ export const FILTERS: FilterDef[] = [
 /**
  * Days that come from the data: NRIs can land days before the event, and a
  * Swayam Sevak arriving early for seva can come or go on any day of January
- * or February — so "Arriving on" and "Leaving on" offer the event days plus
- * any other day someone actually picked.
+ * or February — so the day filters offer the stay days (28 Jan – 2 Feb) plus
+ * any other day someone actually picked to come or go. (A Sevak's days in
+ * between are still accepted, from a desk or a link; they are just not listed.)
  */
 export function withDataDays(filters: FilterDef[], people: Person[]) {
   const daysOf = (dates: (string | undefined)[]) =>
@@ -516,22 +612,22 @@ export function withDataDays(filters: FilterDef[], people: Person[]) {
   const landing = daysOf(
     people.map((p) => flightsOf(p.registration, p.member)?.arrival?.date)
   )
-  const arriving = daysOf([
-    ...EVENT.days,
-    ...people.map((p) => p.member.arrival.date),
-  ])
-  const leaving = daysOf([
-    ...EVENT.days,
-    ...people.map((p) => p.member.departure.date),
-  ])
+  const arrivals = people.map((p) => p.member.arrival.date)
+  const departures = people.map((p) => p.member.departure.date)
+  const arriving = daysOf([...STAY_DATES, ...arrivals])
+  const leaving = daysOf([...STAY_DATES, ...departures])
+  const any = daysOf([...STAY_DATES, ...arrivals, ...departures])
+  const options: Record<string, Option[]> = {
+    flightDay: landing,
+    arrive: arriving,
+    leave: leaving,
+    on: any,
+    mealDay: any,
+    // No one sleeps here the night they leave.
+    night: daysOf([...STAY_DATES.slice(0, -1), ...arrivals]),
+  }
   return filters.map((f) =>
-    f.key === "flightDay"
-      ? { ...f, options: landing }
-      : f.key === "arrive"
-        ? { ...f, options: arriving }
-        : f.key === "leave"
-          ? { ...f, options: leaving }
-          : f
+    Object.hasOwn(options, f.key) ? { ...f, options: options[f.key] } : f
   )
 }
 
@@ -544,6 +640,24 @@ type DimensionDef = {
   /** `sort` orders the groups; defaults to the label. */
   of: (person: Person) => { label: string; sort?: string | number }
 }
+
+/** Pickup and drop places in the order of `PLACE_OPTIONS`, the rest after. */
+const placeGroup = (place: string | null, none: string) => {
+  if (place == null) return { label: none, sort: 99 }
+  const index = PLACE_OPTIONS.findIndex(([value]) => value === place)
+  return { label: place, sort: index < 0 ? 98 : index }
+}
+
+/**
+ * The kitchen's three groups: a child under 5 usually eats from a parent's
+ * plate, and 5 – 11 eat smaller portions. Oldest first, so the first match
+ * is the group.
+ */
+export const PLATE_GROUPS = [
+  { key: "12+", label: "12 and over", min: 12 },
+  { key: "5-11", label: "5 – 11", min: 5 },
+  { key: "-4", label: "Under 5", min: 0 },
+] as const
 
 const daySort = (date: string | undefined) =>
   date ? { label: formatDay(date), sort: date } : { label: "—", sort: "~" }
@@ -566,6 +680,13 @@ export const DIMENSIONS = {
     of: (p) => {
       const band = ageBand(p.member.age)
       return { label: band.label, sort: AGE_BANDS.indexOf(band) }
+    },
+  },
+  plate: {
+    label: "Adults / children",
+    of: (p) => {
+      const index = PLATE_GROUPS.findIndex((g) => p.member.age >= g.min)
+      return { label: PLATE_GROUPS[index].label, sort: index }
     },
   },
   type: {
@@ -607,6 +728,14 @@ export const DIMENSIONS = {
     label: "Station / bus pickup",
     of: (p) => ({ label: tripOf(p).needsPickup ? "Yes" : "No" }),
   },
+  pickupAt: {
+    label: "Pickup at",
+    of: (p) => placeGroup(pickupPlace(tripOf(p)), "No pickup"),
+  },
+  dropAt: {
+    label: "Drop at",
+    of: (p) => placeGroup(dropPlace(tripOf(p)), "No drop"),
+  },
   leaveBy: {
     label: "Leaving by",
     of: (p) => ({ label: TRAVEL_MODES[leavingBy(tripOf(p))] }),
@@ -628,7 +757,9 @@ export const DIMENSIONS = {
     of: (p) => ({
       label:
         p.member.attendsYouthConvention == null
-          ? "Not asked"
+          ? p.member.age >= YOUTH_MIN_AGE && p.member.age <= YOUTH_MAX_AGE
+            ? "Not answered"
+            : "Not asked"
           : p.member.attendsYouthConvention
             ? "Attending"
             : "Not attending",
@@ -720,10 +851,19 @@ type ColumnDef = {
   value: (person: Person) => string | number
   /** In the one-row-per-registration list, the booking's value instead. */
   booking?: (registration: Registration) => string
+  /**
+   * What the list sorts on when it is not the shown value: "7:15 am" sorts
+   * after "10:30 am" as text, "07:15" does not. Empty sorts last.
+   */
+  sortKey?: (person: Person) => string | number
 }
 
 const formatPoint = (point: Member["arrival"]) =>
   `${formatDay(point.date)}, ${point.slot}`
+
+/** A stay point as it sorts: the day, then the slot in the day's order. */
+const pointKey = (point: Member["arrival"]) =>
+  `${point.date}:${SLOTS.indexOf(point.slot)}`
 
 export const COLUMNS = {
   // A person's own number on a row per person; the family's (or the one
@@ -744,6 +884,10 @@ export const COLUMNS = {
     value: (p) => GENDERS[p.member.gender],
   },
   age: { label: "Age", person: true, value: (p) => p.member.age },
+  partySize: {
+    label: "Party size",
+    value: (p) => p.registration.members.length,
+  },
   relation: {
     label: "Relation",
     person: true,
@@ -780,6 +924,7 @@ export const COLUMNS = {
     person: true,
     value: (p) => formatPoint(p.member.arrival),
     booking: (r) => formatPoint(r.arrival),
+    sortKey: (p) => pointKey(p.member.arrival),
   },
   arrivalMeal: {
     label: "Arrival meal",
@@ -791,6 +936,7 @@ export const COLUMNS = {
     person: true,
     value: (p) => formatPoint(p.member.departure),
     booking: (r) => formatPoint(r.departure),
+    sortKey: (p) => pointKey(p.member.departure),
   },
   departureMeal: {
     label: "Leaving meal",
@@ -815,6 +961,12 @@ export const COLUMNS = {
       const { arrivalTime } = tripOf(p)
       return arrivalTime ? formatTime(arrivalTime) : ""
     },
+    sortKey: (p) => tripOf(p).arrivalTime ?? "",
+  },
+  pickupAt: {
+    label: "Pickup at",
+    value: (p) => pickupPlace(tripOf(p)) ?? "",
+    sortKey: (p) => placeGroup(pickupPlace(tripOf(p)), "").sort,
   },
   pickup: {
     label: "Pickup",
@@ -835,6 +987,19 @@ export const COLUMNS = {
   drop: {
     label: "Drop",
     value: (p) => (tripOf(p).needsDrop ? "Yes" : ""),
+  },
+  dropAt: {
+    label: "Drop at",
+    value: (p) => dropPlace(tripOf(p)) ?? "",
+    sortKey: (p) => placeGroup(dropPlace(tripOf(p)), "").sort,
+  },
+  leavesAt: {
+    label: "Train / bus leaves at",
+    value: (p) => {
+      const { departureTime } = tripOf(p)
+      return departureTime ? formatTime(departureTime) : ""
+    },
+    sortKey: (p) => tripOf(p).departureTime ?? "",
   },
   journeyHome: {
     label: "Journey home",
@@ -862,6 +1027,10 @@ export const COLUMNS = {
     value: (p) => {
       const arrival = flightsOf(p.registration, p.member)?.arrival
       return arrival ? formatIndiaFlight(arrival) : ""
+    },
+    sortKey: (p) => {
+      const arrival = flightsOf(p.registration, p.member)?.arrival
+      return arrival ? `${arrival.date} ${arrival.time ?? "99:99"}` : ""
     },
     booking: (r) =>
       hasOwnFlights(r)
@@ -933,11 +1102,46 @@ export const registrationIdsOf = (rows: ListRow[]) => [
   ...new Set(rows.map(registrationIdOf)),
 ]
 
+/**
+ * People in the order of the `sort` columns, each ascending, ties kept in the
+ * order they came. Empty values go last, so a pickup sheet sorted by time
+ * does not open on the people who gave none.
+ */
+export function sortPeople(people: Person[], sort: Column[] = []) {
+  if (sort.length === 0) return people
+  const keys = sort.map((c): ((p: Person) => string | number) => {
+    const column: ColumnDef = COLUMNS[c]
+    return column.sortKey ?? column.value
+  })
+  const compare = (a: string | number, b: string | number) => {
+    if (a === "" || b === "") return a === b ? 0 : a === "" ? 1 : -1
+    return typeof a === "number" && typeof b === "number"
+      ? a - b
+      : String(a).localeCompare(String(b), "en", { numeric: true })
+  }
+  return people
+    .map((person, index) => ({
+      person,
+      index,
+      values: keys.map((key) => key(person)),
+    }))
+    .sort((a, b) => {
+      for (let i = 0; i < keys.length; i++) {
+        const order = compare(a.values[i], b.values[i])
+        if (order !== 0) return order
+      }
+      return a.index - b.index
+    })
+    .map(({ person }) => person)
+}
+
 export function listRows(
   people: Person[],
   columns: Column[],
-  mode: ListMode
+  mode: ListMode,
+  sort?: Column[]
 ): { header: string[]; rows: ListRow[] } {
+  people = sortPeople(people, sort)
   if (mode === "people") {
     return {
       header: columns.map((c) => COLUMNS[c].label),
@@ -992,6 +1196,13 @@ export type Report = {
   /** Which half of the results shows: the counts, or the people. */
   view: "summary" | "list"
   columns: Column[]
+  /** The list's order, by these columns in turn; the registrations' own order without. */
+  sort?: Column[]
+  /**
+   * The team desk this report was opened from (`DESKS`), so "back" returns
+   * there; or, with no report open, the desk on screen.
+   */
+  desk?: string
 }
 
 const isKey = <T extends object>(
@@ -1004,6 +1215,9 @@ export function readReport(params: URLSearchParams): Report {
   const by = params.get("by")
   const across = params.get("across")
   const columns = (params.get("cols") ?? "")
+    .split(",")
+    .filter((c): c is Column => isKey(COLUMNS, c))
+  const sort = (params.get("sort") ?? "")
     .split(",")
     .filter((c): c is Column => isKey(COLUMNS, c))
   return {
@@ -1021,11 +1235,14 @@ export function readReport(params: URLSearchParams): Report {
     mode: params.get("list") === "registrations" ? "registrations" : "people",
     view: params.get("view") === "list" ? "list" : "summary",
     columns: columns.length ? columns : DEFAULT_COLUMNS,
+    ...(sort.length ? { sort } : {}),
+    ...(params.get("desk") ? { desk: params.get("desk")! } : {}),
   }
 }
 
 export function writeReport(report: Report) {
   const params = new URLSearchParams()
+  if (report.desk) params.set("desk", report.desk)
   // Kept even when empty: an open report whose title is being retyped.
   if (report.name !== null) params.set("name", report.name)
   if (report.status !== "active") params.set("status", report.status)
@@ -1038,29 +1255,42 @@ export function writeReport(report: Report) {
   if (report.view !== "summary") params.set("view", report.view)
   if (report.columns.join() !== DEFAULT_COLUMNS.join())
     params.set("cols", report.columns.join(","))
+  if (report.sort?.length) params.set("sort", report.sort.join(","))
   return params
 }
 
 /** Everyone in the report: people of the chosen registrations who pass every filter. */
 export function applyReport(registrations: Registration[], report: Report) {
+  return countedPeople(registrations, report).filter((person) =>
+    passes(person, report.filters)
+  )
+}
+
+/** Everyone the report counts at all: its statuses, with or without the dummy data. */
+export function countedPeople(
+  registrations: Registration[],
+  report: Pick<Report, "status" | "dummy">
+): Person[] {
   const statuses: readonly RegistrationStatus[] =
     STATUS_SETS[report.status].statuses
-  const { meal, mealDay } = report.filters
   return registrations
     .filter((r) => statuses.includes(r.status) && (report.dummy || !r.isSample))
     .flatMap((registration) =>
       registration.members.map((member) => ({ registration, member }))
     )
-    .filter((person) =>
-      FILTERS.every((f) => {
-        const value = report.filters[f.key]
-        if (!value) return true
-        // A meal on a day is one question, not two.
-        if (meal && mealDay && (f.key === "meal" || f.key === "mealDay"))
-          return takesMeal(person.member, mealDay, meal as Meal)
-        return f.test(person, value)
-      })
-    )
+}
+
+/** Whether a person passes every filter that is set. */
+export function passes(person: Person, filters: Record<string, string>) {
+  const { meal, mealDay } = filters
+  return FILTERS.every((f) => {
+    const value = filters[f.key]
+    if (!value) return true
+    // A meal on a day is one question, not two.
+    if (meal && mealDay && (f.key === "meal" || f.key === "mealDay"))
+      return takesMeal(person.member, mealDay, meal as Meal)
+    return f.test(person, value)
+  })
 }
 
 /** "Arriving on: 29 Jan · Coming by: Train", for the screen and the exports. */
@@ -1087,207 +1317,21 @@ export type Preset = {
   report: Partial<Report>
 }
 
-const [, SECOND_DAY, THIRD_DAY] = EVENT.days
-
-export const PRESETS: Preset[] = [
-  {
-    label: "Arriving by train",
-    question: `Who comes by train on a day (${formatDay(SECOND_DAY)} here), by station`,
-    report: {
-      filters: { travel: "train", arrive: SECOND_DAY },
-      by: "station",
-      across: "arriveSlot",
-      columns: [
-        "code",
-        "name",
-        "contact",
-        "contactMobile",
-        "mandal",
-        "reference",
-        "station",
-        "arrivalTime",
-        "pickup",
-      ],
-    },
-  },
-  {
-    label: "Meal count",
-    question: `How many take a meal (dinner on ${formatDay(THIRD_DAY)} here)`,
-    report: {
-      filters: { mealDay: THIRD_DAY, meal: "dinner" },
-      by: "mandal",
-      across: "gender",
-      columns: [
-        "code",
-        "name",
-        "gender",
-        "age",
-        "mandal",
-        "arrival",
-        "departure",
-      ],
-    },
-  },
-  {
-    label: "NRI airport pickups",
-    question: "Devotees from abroad who need a pickup at Ahmedabad airport",
-    report: {
-      filters: { airport: "yes" },
-      by: "flightDay",
-      across: "mandal",
-      mode: "registrations",
-      columns: [
-        "code",
-        "family",
-        "contact",
-        "contactMobile",
-        "mandal",
-        "flightIn",
-        "flightOut",
-      ],
-    },
-  },
-  {
-    label: "Station pickups",
-    question: "Pickups at the train station or bus stand, by day and station",
-    report: {
-      filters: { pickup: "yes" },
-      by: "arrive",
-      across: "station",
-      mode: "registrations",
-      columns: [
-        "code",
-        "family",
-        "contact",
-        "contactMobile",
-        "travel",
-        "reference",
-        "station",
-        "arrivalTime",
-      ],
-    },
-  },
-  {
-    label: "Drops when leaving",
-    question: "Who needs a drop to the station or bus stand, by day",
-    report: {
-      filters: { drop: "yes" },
-      by: "leave",
-      across: "leaveBy",
-      mode: "registrations",
-      columns: [
-        "code",
-        "family",
-        "contact",
-        "contactMobile",
-        "leaveBy",
-        "journeyHome",
-      ],
-    },
-  },
-  {
-    label: "Beds per night",
-    question: `Who needs a bed on a night (${formatDay(SECOND_DAY)} here), by mandal`,
-    report: {
-      filters: { night: SECOND_DAY },
-      by: "mandal",
-      across: "gender",
-      columns: [
-        "code",
-        "name",
-        "gender",
-        "age",
-        "mandal",
-        "arrival",
-        "departure",
-        "assist",
-      ],
-    },
-  },
-  {
-    label: "Needs assistance",
-    question: "Seniors, wheelchair users and anyone who asked for help",
-    report: {
-      filters: { assist: "yes" },
-      by: "age",
-      columns: [
-        "code",
-        "name",
-        "age",
-        "gender",
-        "mandal",
-        "assist",
-        "arrival",
-        "departure",
-        "contactMobile",
-      ],
-    },
-  },
-  {
-    label: "Youth Convention",
-    question: "Who is attending the Youth Convention, by mandal",
-    report: {
-      filters: { youth: "yes" },
-      by: "mandal",
-      across: "gender",
-      columns: ["code", "name", "gender", "age", "mandal", "mobile"],
-    },
-  },
-  {
-    label: "Children",
-    question: "Children under 12, by age",
-    report: {
-      filters: { age: "child" },
-      by: "age",
-      across: "gender",
-      columns: [
-        "code",
-        "name",
-        "age",
-        "gender",
-        "mandal",
-        "contact",
-        "contactMobile",
-      ],
-    },
-  },
-  {
-    label: "Parking",
-    question: "Families coming in their own vehicles, with the numbers",
-    report: {
-      filters: { travel: "personal_vehicle" },
-      by: "arrive",
-      mode: "registrations",
-      columns: [
-        "code",
-        "family",
-        "contact",
-        "contactMobile",
-        "mandal",
-        "vehicles",
-        "arrival",
-      ],
-    },
-  },
-]
-
-/** Nothing picked yet: the screen offers the questions instead of results. */
+/** No report open: the screen shows the teams, or a team's desk. */
 export const isBlank = (report: Report) =>
-  report.name === null &&
-  report.status === "active" &&
-  Object.keys(report.filters).length === 0
+  report.name === null && Object.keys(report.filters).length === 0
 
 /** A preset as a whole report: what it does not set goes back to the default. */
 export const fromPreset = (preset: Preset, current: Report): Report => ({
   name: preset.label,
-  status: "active",
   filters: {},
   by: "mandal",
   mode: "people",
   view: "summary",
   columns: DEFAULT_COLUMNS,
   ...preset.report,
-  // Keep the dummy-data choice: it is about the data, not the question.
+  // Keep the counting choice: it is about the data, not the question.
+  status: preset.report.status ?? current.status,
   dummy: current.dummy,
 })
 
@@ -1302,7 +1346,7 @@ export function reportExport(
   extra: string[],
   filters = FILTERS
 ): ReportExport {
-  const list = listRows(people, report.columns, report.mode)
+  const list = listRows(people, report.columns, report.mode, report.sort)
   return {
     title: report.name || "Devotees report",
     description: describeReport(report, filters),

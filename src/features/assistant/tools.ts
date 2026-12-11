@@ -1,5 +1,4 @@
 import {
-  EVENT,
   MANDALS,
   NO_MANDAL,
   STAY_DATES,
@@ -152,7 +151,7 @@ const COLUMN_KEYS = Object.keys(COLUMNS) as Column[]
 const legend = (options: readonly (readonly [string, string])[]) =>
   options.map(([v, label]) => (v === label ? v : `${v} = ${label}`)).join("; ")
 
-const DAY_LEGEND = legend(EVENT.days.map((d) => [d, formatDay(d)]))
+const DAY_LEGEND = legend(STAY_DATES.map((d) => [d, formatDay(d)]))
 
 /** Which registrations count, and whether the dummy ones do. Shared by most tools. */
 const countingSchema = {
@@ -405,7 +404,7 @@ export type MealInput = {
 const mealCounts: ToolDefinition = {
   name: "meal_counts",
   description:
-    "Plates for every meal of every event day: devotees taking breakfast, lunch and dinner each day. For the kitchen's overall plan. For one meal broken down by mandal, gender etc., or for the names, use devotee_report with mealDay and meal.",
+    "Plates for every meal of every day from 28 Jan to 2 Feb 2027 (the day before the event to the day after): devotees taking breakfast, lunch and dinner each day. For the kitchen's overall plan. For one meal broken down by mandal, gender etc., or for the names, use devotee_report with mealDay and meal.",
   input_schema: {
     type: "object",
     properties: {
@@ -442,7 +441,8 @@ export function computeMeals(data: ToolData, input: MealInput) {
     columns: DEFAULT_COLUMNS,
   }
   const people = applyReport(data.registrations, base)
-  return EVENT.days.map((day) => ({
+  // The day before to the day after, as the kitchen desk shows them.
+  return STAY_DATES.map((day) => ({
     day,
     meals: MEAL_KEYS.map((meal) => {
       const devotees = people.filter((p) =>

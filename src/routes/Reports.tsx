@@ -35,7 +35,6 @@ import {
   DEFAULT_COLUMNS,
   DIMENSIONS,
   FILTERS,
-  PRESETS,
   STATUS_SETS,
   applyReport,
   breakDown,
@@ -53,11 +52,22 @@ import {
   type Report,
 } from "@/features/reports/model"
 import { BreakdownTable, ListTable } from "@/features/reports/tables"
+import {
+  DESKS,
+  deskExport,
+  deskGrid,
+  deskOf,
+} from "@/features/reports/desks"
+import { DeskView } from "@/features/reports/DeskView"
 
 const number = new Intl.NumberFormat("en-IN")
 
 /** Rows drawn on screen. The exports always carry every row. */
 const SHOWN_ROWS = 200
+
+/** A way back: arrow and words together are one target, big enough for a thumb. */
+const BACK_BUTTON =
+  "group -ml-2 flex min-h-10 items-center gap-1.5 self-start rounded-md px-2 transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring sm:min-h-8"
 
 /** Two or more options side by side, one picked: Breakdown/List, per person/registration. */
 function Segmented<T extends string>({
@@ -168,29 +178,31 @@ function ColumnsDialog({
   )
 }
 
-/** Where a report starts: the common questions, or everyone. */
-function StartScreen({ onPick }: { onPick: (next: Report) => void }) {
-  const [params] = useSearchParams()
-  const current = readReport(params)
+/** Where Reports starts: the teams, each to its desk, or a report of everyone. */
+function TeamsScreen({
+  onDesk,
+  onAll,
+}: {
+  onDesk: (id: string) => void
+  onAll: () => void
+}) {
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-heading text-base font-medium">
-        What do you want to know?
-      </h2>
+      <h2 className="font-heading text-base font-medium">Pick your team</h2>
       <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
-        {PRESETS.map((preset) => (
-          <li key={preset.label}>
+        {DESKS.map((desk) => (
+          <li key={desk.id}>
             <button
               type="button"
-              onClick={() => onPick(fromPreset(preset, current))}
+              onClick={() => onDesk(desk.id)}
               className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/50"
             >
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-xs/relaxed font-medium">
-                  {preset.label}
+                  {desk.label}
                 </span>
                 <span className="text-2xs/relaxed text-muted-foreground">
-                  {preset.question}
+                  {desk.description}
                 </span>
               </span>
               <RiArrowRightSLine className="size-4 shrink-0 text-muted-foreground" />
@@ -202,27 +214,22 @@ function StartScreen({ onPick }: { onPick: (next: Report) => void }) {
         variant="outline"
         size="lg"
         className="self-start"
-        onClick={() =>
-          onPick(
-            fromPreset(
-              { label: "All devotees", question: "", report: {} },
-              current
-            )
-          )
-        }
+        onClick={onAll}
       >
         <RiAddLine />
-        Start from all devotees and filter
+        Build your own report
       </Button>
     </section>
   )
 }
 
 /**
- * Admins' reports. It starts with the common questions; picking one (or
- * "all devotees") opens the report: its filters as chips, the answer in one
- * number, then either the breakdown or the list — and Excel or PDF of it.
- * The whole report lives in the URL, so it can be bookmarked or shared.
+ * Reports. It starts with the teams: each opens its desk (`DeskView`), a
+ * grid of the whole stay whose numbers open the people behind them. A report
+ * — from a desk, or built from everyone — shows its filters as chips, the
+ * answer in one number, then either the breakdown or the list, and Excel or
+ * PDF of it. Everything lives in the URL, so any of it can be bookmarked or
+ * shared, and the phone's back button walks back through it.
  */
 export function Reports() {
   const {
@@ -234,9 +241,29 @@ export function Reports() {
   } = useRegistrations()
   const [params, setParams] = useSearchParams()
   const report = React.useMemo(() => readReport(params), [params])
-  const replace = (next: Report) =>
-    setParams(writeReport(next), { replace: true })
+  const replace = (next: Report) => {
+    const written = writeReport(next)
+    // A desk's tab and age split are the screen's, not the report's: keep
+    // them when its counting changes.
+    if (next.desk && isBlank(next))
+      for (const key of ["tab", "split"]) {
+        const value = params.get(key)
+        if (value) written.set(key, value)
+      }
+    setParams(written, { replace: true })
+  }
   const set = (next: Partial<Report>) => replace({ ...report, ...next })
+  /** Moving between the teams, a desk and a report: a step back can undo it. */
+  const go = (next: Report, extra: Record<string, string> = {}) => {
+    const params = writeReport(next)
+    for (const [key, value] of Object.entries(extra)) params.set(key, value)
+    setParams(params)
+  }
+  const home: Report = {
+    ...readReport(new URLSearchParams()),
+    status: report.status,
+    dummy: report.dummy,
+  }
 
   const [picker, setPicker] = React.useState<string | null>(null)
   const [columnsOpen, setColumnsOpen] = React.useState(false)
@@ -265,8 +292,8 @@ export function Reports() {
     [people, report.by, report.across]
   )
   const list = React.useMemo(
-    () => listRows(people, report.columns, report.mode),
-    [people, report.columns, report.mode]
+    () => listRows(people, report.columns, report.mode, report.sort),
+    [people, report.columns, report.mode, report.sort]
   )
   const dummyCount = (registrations ?? []).filter((r) => r.isSample).length
   const male = people.filter((p) => p.member.gender === "male").length
@@ -275,10 +302,39 @@ export function Reports() {
 
   const blank = isBlank(report)
 
+  // A team's desk: open when no report is, its tab and age split in the URL.
+  const desk = blank ? deskOf(report.desk) : undefined
+  const table =
+    desk?.tables.find((t) => t.key === params.get("tab")) ?? desk?.tables[0]
+  const split = !!table?.split && params.get("split") === "age"
+  const { status, dummy } = report
+  const grid = React.useMemo(
+    () =>
+      table
+        ? deskGrid(registrations ?? [], { status, dummy }, table, split)
+        : null,
+    [registrations, status, dummy, table, split]
+  )
+  const setDeskParam = (key: string, value: string | null) => {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
+
   const runExport = async (kind: "excel" | "pdf") => {
     setExporting(kind)
     setExportError(null)
-    const file = reportExport(report, people, [], filters)
+    const file =
+      desk && table
+        ? // The files always carry the age split, for the kitchen's wall.
+          deskExport(
+            desk,
+            table,
+            deskGrid(registrations ?? [], report, table, true),
+            report
+          )
+        : reportExport(report, people, [], filters)
     try {
       const { download, excelFile, pdfFile } =
         await import("@/features/reports/export")
@@ -312,20 +368,22 @@ export function Reports() {
     </NativeSelect>
   )
 
-  const exportDisabled = isPending || people.length === 0 || !!exporting
+  const exportDisabled =
+    isPending || (!desk && people.length === 0) || !!exporting
 
   return (
     <>
       <PageHeader
         title="Reports"
         description={
-          blank
-            ? "Count and list devotees any way you need, then export to Excel or PDF."
+          blank && !desk
+            ? "Each team's numbers for every day of the Mahotsav. Tap a number for the names, then export to Excel or PDF."
             : undefined
         }
         actions={
-          !blank && (
+          (!blank || desk) && (
             <>
+              {!desk && (
               <Link
                 to={`/admin/messages/new?${writeReport({ ...report, name: null, dummy: false })}`}
                 title="Send a WhatsApp message to the people in this report"
@@ -334,6 +392,7 @@ export function Reports() {
                 <RiWhatsappLine />
                 WhatsApp
               </Link>
+              )}
               <Button
                 variant="outline"
                 size="lg"
@@ -362,28 +421,99 @@ export function Reports() {
         </p>
       )}
 
-      {blank ? (
-        <StartScreen onPick={replace} />
+      {desk && table && grid ? (
+        <>
+          <section className="flex flex-col gap-3">
+            {/* The whole title is the way back, not just the arrow. */}
+            <h2 className="flex font-heading text-base font-medium">
+              <button
+                type="button"
+                onClick={() => go(home)}
+                title="Back to all teams"
+                className={BACK_BUTTON}
+              >
+                <RiArrowLeftLine className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+                {desk.label}
+              </button>
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <Chip
+                label="Counting"
+                value={`${STATUS_SETS[report.status].label}${report.dummy ? " + dummy" : ""}`}
+                onEdit={() => setPicker("status")}
+              />
+            </div>
+            {(desk.tables.length > 1 || table.split) && (
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                {desk.tables.length > 1 && (
+                  <Segmented
+                    label="Show"
+                    value={table.key}
+                    options={desk.tables.map((t) => [t.key, t.label] as const)}
+                    onChange={(key) => setDeskParam("tab", key)}
+                    className="sm:w-96"
+                  />
+                )}
+                {table.split && (
+                  <Segmented
+                    label="Plates"
+                    value={split ? "age" : "total"}
+                    options={[
+                      ["total", "Total"],
+                      ["age", table.split.label],
+                    ]}
+                    onChange={(value) =>
+                      setDeskParam("split", value === "age" ? "age" : null)
+                    }
+                    className="sm:w-56"
+                  />
+                )}
+              </div>
+            )}
+          </section>
+          {isError ? (
+            <LoadError error={error} onRetry={() => void refetch()} />
+          ) : isPending ? (
+            <Skeleton className="h-72" />
+          ) : (
+            <DeskView
+              desk={desk}
+              table={table}
+              grid={grid}
+              split={split}
+              counting={report}
+              onOpen={(next) => go(next)}
+            />
+          )}
+        </>
+      ) : blank ? (
+        <TeamsScreen
+          onDesk={(id) => go({ ...home, desk: id })}
+          onAll={() =>
+            go(
+              fromPreset(
+                { label: "All devotees", question: "", report: {} },
+                report
+              )
+            )
+          }
+        />
       ) : (
         <>
           <section className="flex flex-col gap-3">
+            {/* The title below is the report's name, typed over in place, so
+                the way back is its own button, labelled with where it goes. */}
+            <button
+              type="button"
+              onClick={() => go({ ...home, desk: report.desk })}
+              className={cn(BACK_BUTTON, "-mb-2 text-xs text-muted-foreground")}
+            >
+              <RiArrowLeftLine className="size-4 shrink-0 transition-colors group-hover:text-foreground" />
+              <span className="transition-colors group-hover:text-foreground">
+                {deskOf(report.desk)?.label ?? "All teams"}
+              </span>
+            </button>
             <div className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="All reports"
-                title="All reports"
-                onClick={() =>
-                  replace({
-                    ...report,
-                    name: null,
-                    status: "active",
-                    filters: {},
-                  })
-                }
-              >
-                <RiArrowLeftLine />
-              </Button>
               {/* The title is the report's name, renamed in place. */}
               <input
                 aria-label="Report name"

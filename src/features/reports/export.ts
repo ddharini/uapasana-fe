@@ -14,14 +14,24 @@ export type ReportExport = {
   title: string
   /** The filters in words, one line each. */
   description: string[]
-  people: number
-  registrations: number
+  /** The totals line; a team desk's grid has none. */
+  people?: number
+  registrations?: number
   /** Lines under the totals, if a report has any. */
   extra: string[]
-  breakdown: Breakdown
+  breakdown?: Breakdown
   /** What the breakdown is by, e.g. "Mandal" or "Mandal × Gender". */
-  breakdownLabel: string
+  breakdownLabel?: string
+  /** A ready table in place of the breakdown: a team desk's grid. */
+  table?: SummaryTable
+  /** Empty for a desk: no list sheet or pages. */
   list: { header: string[]; rows: (string | number)[][] }
+}
+
+type SummaryTable = {
+  header: string[]
+  body: (string | number)[][]
+  total: (string | number)[]
 }
 
 const stamp = () => {
@@ -48,20 +58,21 @@ const fileName = (title: string, extension: string) =>
   }-${stamp()}.${extension}`
 
 /** The breakdown as a grid with a header row and a totals row. */
-function breakdownTable(report: ReportExport) {
-  const { breakdown } = report
+function breakdownTable(report: ReportExport): SummaryTable {
+  if (report.table) return report.table
+  const breakdown = report.breakdown!
   const grid = breakdown.columns.length > 0
   const header = grid
-    ? [report.breakdownLabel, ...breakdown.columns, "Total"]
-    : [report.breakdownLabel, "People", "Registrations"]
+    ? [report.breakdownLabel ?? "", ...breakdown.columns, "Total"]
+    : [report.breakdownLabel ?? "", "People", "Registrations"]
   const body = breakdown.rows.map((row) =>
     grid
       ? [row.label, ...row.cells, row.people]
       : [row.label, row.people, row.registrations]
   )
   const total = grid
-    ? ["Total", ...breakdown.columnTotals, report.people]
-    : ["Total", report.people, report.registrations]
+    ? ["Total", ...breakdown.columnTotals, report.people ?? ""]
+    : ["Total", report.people ?? "", report.registrations ?? ""]
   return { header, body, total }
 }
 
@@ -92,10 +103,14 @@ export async function excelFile(report: ReportExport): Promise<ReportFile> {
     [`${EVENT.name} · generated ${generatedAt()}`],
     ...report.description.map((line) => [line]),
     [],
-    [bold("People"), report.people],
-    [bold("Registrations"), report.registrations],
-    ...report.extra.map((line) => [line]),
-    [],
+    ...(report.people != null
+      ? [
+          [bold("People"), report.people],
+          [bold("Registrations"), report.registrations ?? ""],
+          ...report.extra.map((line) => [line]),
+          [],
+        ]
+      : []),
     table.header.map(bold),
     ...table.body,
     table.total.map(bold),
@@ -128,12 +143,16 @@ export async function excelFile(report: ReportExport): Promise<ReportFile> {
       // width of the breakdown's labels.
       columns: widths([table.header, ...table.body]),
     },
-    {
-      data: list,
-      sheet: "List",
-      columns: widths(list),
-      stickyRowsCount: 1,
-    },
+    ...(report.list.header.length > 0
+      ? [
+          {
+            data: list,
+            sheet: "List",
+            columns: widths(list),
+            stickyRowsCount: 1,
+          },
+        ]
+      : []),
   ]).toBlob()
   return { blob, name: fileName(report.title, "xlsx") }
 }
@@ -183,19 +202,21 @@ export async function pdfFile(report: ReportExport): Promise<ReportFile> {
   }
 
   doc.setTextColor(20)
-  doc.setFont("helvetica", "bold")
-  doc.setFontSize(11)
-  y += 6
-  doc.text(
-    `${report.people} ${report.people === 1 ? "person" : "people"} · ${report.registrations} ${report.registrations === 1 ? "registration" : "registrations"}`,
-    margin,
-    y
-  )
-  doc.setFont("helvetica", "normal")
-  doc.setFontSize(9)
-  for (const line of report.extra) {
-    y += 12
-    doc.text(latin(line), margin, y)
+  if (report.people != null) {
+    doc.setFont("helvetica", "bold")
+    doc.setFontSize(11)
+    y += 6
+    doc.text(
+      `${report.people} ${report.people === 1 ? "person" : "people"} · ${report.registrations} ${report.registrations === 1 ? "registration" : "registrations"}`,
+      margin,
+      y
+    )
+    doc.setFont("helvetica", "normal")
+    doc.setFontSize(9)
+    for (const line of report.extra) {
+      y += 12
+      doc.text(latin(line), margin, y)
+    }
   }
 
   const styles = {

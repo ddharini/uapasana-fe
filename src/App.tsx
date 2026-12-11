@@ -60,6 +60,7 @@ const PublicSchedule = page(
 )
 const Register = page(() => import("@/routes/Register"), "Register")
 const Reports = page(() => import("@/routes/Reports"), "Reports")
+const ReportApp = page(() => import("@/routes/ReportApp"), "ReportApp")
 const RegistrationDetail = page(
   () => import("@/routes/RegistrationDetail"),
   "RegistrationDetail"
@@ -160,6 +161,18 @@ export function App() {
             <Route path="/coordinator/:key" element={<CoordinatorPage />} />
             {/* Public: an invitee may not have an account yet. */}
             <Route path="/invite/:token" element={<AcceptInvite />} />
+            {/* Full screen, outside the desk's layout: the Report App has its
+                own header and bottom bar, like an app on the phone. */}
+            <Route
+              path="/report-app"
+              element={
+                <RequireAuth>
+                  <RequirePermission permission="reports.view">
+                    <ReportApp />
+                  </RequirePermission>
+                </RequireAuth>
+              }
+            />
             <Route
               element={
                 <RequireAuth>
