@@ -6,7 +6,6 @@ import {
 import * as React from "react"
 
 import { accommodationQuery } from "@/features/accommodation/api"
-import { guestVisitsQuery } from "@/features/guests/api"
 import { registrationsQuery } from "@/features/registrations/api"
 import { ApiError, api } from "@/lib/api"
 import { useSession } from "@/lib/auth-client"
@@ -163,18 +162,15 @@ async function loadData(
   needs: Set<keyof ToolData>
 ): Promise<ToolData> {
   const fresh = { staleTime: 10_000 }
-  const [registrations, guestVisits, accommodation] = await Promise.all([
+  const [registrations, accommodation] = await Promise.all([
     needs.has("registrations")
       ? queryClient.fetchQuery({ ...registrationsQuery, ...fresh })
-      : [],
-    needs.has("guestVisits")
-      ? queryClient.fetchQuery({ ...guestVisitsQuery, ...fresh })
       : [],
     needs.has("accommodation")
       ? queryClient.fetchQuery({ ...accommodationQuery, ...fresh })
       : { places: [], mandalStays: [] },
   ])
-  return { registrations, guestVisits, accommodation }
+  return { registrations, accommodation }
 }
 
 type Reply = { content: Block[]; stopReason: string | null }

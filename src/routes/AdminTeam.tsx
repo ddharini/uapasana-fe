@@ -12,7 +12,10 @@ import { LoadError } from "@/components/LoadError"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Badge, Card, CardTitle, Skeleton } from "@/components/ui/primitives"
 import { AddAdminDialog } from "@/features/admin/AddAdminDialog"
-import { MemberDialog } from "@/features/admin/MemberDialog"
+import {
+  InvitePermissionsDialog,
+  MemberDialog,
+} from "@/features/admin/MemberDialog"
 import {
   useAdminTeam,
   useRevokeInvite,
@@ -82,7 +85,16 @@ function AdminRow({
   )
 }
 
-function InviteRow({ invite, canRevoke }: { invite: Invite; canRevoke: boolean }) {
+function InviteRow({
+  invite,
+  canRevoke,
+  onPermissions,
+}: {
+  invite: Invite
+  canRevoke: boolean
+  /** Absent unless the viewer is the Super Admin. */
+  onPermissions?: () => void
+}) {
   const revoke = useRevokeInvite()
   const target = invite.mobile
     ? formatMobile(invite.mobile)
@@ -109,6 +121,9 @@ function InviteRow({ invite, canRevoke }: { invite: Invite; canRevoke: boolean }
           ) : (
             <Badge variant="warning">Pending</Badge>
           )}
+          {invite.hasExceptions && !expired && (
+            <Badge variant="outline">Own permissions</Badge>
+          )}
         </span>
         <span className="truncate text-2xs text-muted-foreground tabular-nums">
           {invite.name && `${target} · `}
@@ -118,6 +133,11 @@ function InviteRow({ invite, canRevoke }: { invite: Invite; canRevoke: boolean }
             : `expires ${formatDate(invite.expiresAt)}`}
         </span>
       </div>
+      {onPermissions && !expired && (
+        <Button variant="outline" size="sm" onClick={onPermissions}>
+          Permissions
+        </Button>
+      )}
       {canRevoke && (
         <Button
           variant="ghost"
@@ -143,6 +163,8 @@ export function AdminTeam() {
   const { data, isPending, isError, error, refetch } = useAdminTeam()
   const [adding, setAdding] = React.useState(false)
   const [managing, setManaging] = React.useState<Admin | null>(null)
+  const [invitePermissions, setInvitePermissions] =
+    React.useState<Invite | null>(null)
   const superAdmin = useIsSuperAdmin()
   const can = useCan()
 
@@ -249,6 +271,9 @@ export function AdminTeam() {
                     key={invite.id}
                     invite={invite}
                     canRevoke={mayManage(invite.role)}
+                    onPermissions={
+                      superAdmin ? () => setInvitePermissions(invite) : undefined
+                    }
                   />
                 ))}
               </ul>
@@ -275,6 +300,11 @@ export function AdminTeam() {
         member={managing}
         superAdmin={superAdmin}
         onOpenChange={(open) => !open && setManaging(null)}
+      />
+
+      <InvitePermissionsDialog
+        invite={invitePermissions}
+        onOpenChange={(open) => !open && setInvitePermissions(null)}
       />
     </div>
   )

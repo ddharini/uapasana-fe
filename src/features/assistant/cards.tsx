@@ -14,7 +14,6 @@ import { Skeleton } from "@/components/ui/primitives"
 import { formatDay } from "@/config/event"
 import { useAccommodation } from "@/features/accommodation/api"
 import { PLACE_KINDS } from "@/features/accommodation/types"
-import { useGuestVisits } from "@/features/guests/api"
 import { useRegistrations } from "@/features/registrations/api"
 import { StatusBadge } from "@/features/registrations/components"
 import {
@@ -30,7 +29,6 @@ import {
   registrationIdsOf,
   reportExport,
   reportLink,
-  walkInLine,
   type Meal,
   type Report,
 } from "@/features/reports/model"
@@ -39,13 +37,10 @@ import { formatMobile } from "@/lib/phone"
 
 import {
   computeAccommodation,
-  computeGuests,
   computeMeals,
   computeReport,
-  guestDaysText,
   type AccommodationInput,
   type Card,
-  type GuestsInput,
   type MealInput,
 } from "./tools"
 
@@ -145,8 +140,6 @@ function Toggle({
 
 function ReportCard({ report }: { report: Report }) {
   const registrations = useRegistrations()
-  const { meal, mealDay } = report.filters
-  const guests = useGuestVisits({ enabled: Boolean(meal || mealDay) })
   const [view, setView] = React.useState(report.view)
   const [quickView, setQuickView] = React.useState<QuickViewState>(null)
   const [exporting, setExporting] = React.useState<"excel" | "pdf" | null>(null)
@@ -158,12 +151,11 @@ function ReportCard({ report }: { report: Report }) {
       computeReport(
         {
           registrations: registrations.data,
-          guestVisits: guests.data ?? [],
           accommodation: { places: [], mandalStays: [] },
         },
         report
       ),
-    [registrations.data, guests.data, report]
+    [registrations.data, report]
   )
   const title = report.name || "Devotees report"
   const [counting, ...filterLines] = describeReport(report)
@@ -179,8 +171,7 @@ function ReportCard({ report }: { report: Report }) {
       </Frame>
     )
 
-  const { people, breakdown, list, walkIns } = result
-  const walkIn = walkInLine(walkIns, report)
+  const { people, breakdown, list } = result
 
   const runExport = async (kind: "excel" | "pdf") => {
     setExporting(kind)
@@ -188,7 +179,7 @@ function ReportCard({ report }: { report: Report }) {
     try {
       const { download, excelFile, pdfFile } =
         await import("@/features/reports/export")
-      const file = reportExport(report, people, walkIn ? [walkIn] : [])
+      const file = reportExport(report, people, [])
       download(await (kind === "excel" ? excelFile(file) : pdfFile(file)))
     } catch (cause) {
       console.error(cause)
@@ -245,9 +236,6 @@ function ReportCard({ report }: { report: Report }) {
             {result.registrations === 1 ? "registration" : "registrations"}
           </span>
         </p>
-        {walkIn && (
-          <p className="text-2xs/relaxed text-muted-foreground">{walkIn}</p>
-        )}
       </div>
       {exportError && (
         <p role="alert" className="text-xs text-destructive">
@@ -290,20 +278,17 @@ const MEAL_KEYS = Object.keys(MEALS) as Meal[]
 
 function MealsCard({ input }: { input: MealInput }) {
   const registrations = useRegistrations()
-  const guests = useGuestVisits()
   const days = React.useMemo(
     () =>
       registrations.data &&
-      guests.data &&
       computeMeals(
         {
           registrations: registrations.data,
-          guestVisits: guests.data,
           accommodation: { places: [], mandalStays: [] },
         },
         input
       ),
-    [registrations.data, guests.data, input]
+    [registrations.data, input]
   )
   const scope = [input.mandal, STATUS_SETS[input.counting].label]
     .filter(Boolean)
@@ -343,12 +328,9 @@ function MealsCard({ input }: { input: MealInput }) {
     >
       {!days ? (
         <Loading
-          pending={registrations.isPending || guests.isPending}
-          error={registrations.error ?? guests.error}
-          retry={() => {
-            void registrations.refetch()
-            void guests.refetch()
-          }}
+          pending={registrations.isPending}
+          error={registrations.error}
+          retry={() => void registrations.refetch()}
         />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-border">
@@ -375,13 +357,8 @@ function MealsCard({ input }: { input: MealInput }) {
                         to={link(day, m.meal)}
                         className="font-medium hover:underline"
                       >
-                        {number.format(m.devotees + m.guests)}
+                        {number.format(m.devotees)}
                       </Link>
-                      {m.guests > 0 && (
-                        <span className="block text-3xs text-muted-foreground">
-                          incl. {number.format(m.guests)} walk-in
-                        </span>
-                      )}
                     </td>
                   ))}
                 </tr>
@@ -454,7 +431,6 @@ function AccommodationCard({ input }: { input: AccommodationInput }) {
       computeAccommodation(
         {
           registrations: registrations.data,
-          guestVisits: [],
           accommodation: accommodation.data,
         },
         input
@@ -557,84 +533,6 @@ function AccommodationCard({ input }: { input: AccommodationInput }) {
   )
 }
 
-function GuestsCard({ input }: { input: GuestsInput }) {
-  const guests = useGuestVisits()
-  const result = React.useMemo(
-    () => guests.data && computeGuests(guests.data, input),
-    [guests.data, input]
-  )
-  return (
-    <Frame
-      title={[
-        "Walk-in guests",
-        input.date && formatDay(input.date),
-        input.mandal,
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-      actions={
-        <Link to="/guests" className={linkButton}>
-          <RiExternalLinkLine />
-          Open Guests
-        </Link>
-      }
-    >
-      {!result ? (
-        <Loading
-          pending={guests.isPending}
-          error={guests.error}
-          retry={() => void guests.refetch()}
-        />
-      ) : (
-        <>
-          <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full text-left text-xs/relaxed tabular-nums">
-              <thead className="bg-muted/50 text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Day</th>
-                  <th className="px-3 py-2 text-right font-medium">Guests</th>
-                  <th className="px-3 py-2 text-right font-medium">Lunch</th>
-                  <th className="px-3 py-2 text-right font-medium">Dinner</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {result.days.map((d) => (
-                  <tr key={d.day}>
-                    <td className="px-3 py-2">{formatDay(d.day)}</td>
-                    <td className="px-3 py-2 text-right">
-                      {number.format(d.guests)}
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      {number.format(d.lunch)}
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      {number.format(d.dinner)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {result.entries.length > 0 && (
-            <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
-              {result.entries.slice(0, CARD_ROWS).map((v) => (
-                <li key={v.id} className="flex flex-col gap-0.5 px-3 py-2">
-                  <span className="text-xs/relaxed font-medium">
-                    {v.hostName} · {formatMobile(v.hostMobile)}
-                  </span>
-                  <span className="text-2xs text-muted-foreground">
-                    {v.hostMandal} · {guestDaysText(v, input.date)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </Frame>
-  )
-}
-
 export function ResultCard({ card }: { card: Card }) {
   switch (card.kind) {
     case "report":
@@ -645,7 +543,8 @@ export function ResultCard({ card }: { card: Card }) {
       return <RegistrationsCard ids={card.ids} />
     case "accommodation":
       return <AccommodationCard input={card.input} />
-    case "guests":
-      return <GuestsCard input={card.input} />
+    // A card from a chat saved before walk-in guests were removed (2026-12-11).
+    default:
+      return null
   }
 }

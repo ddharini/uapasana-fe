@@ -9,6 +9,7 @@ import { ApiError, api } from "@/lib/api"
  *   GET    /admin/team                  team.view; everyone on the team, pending invites
  *   POST   /admin/invites               admins: Super Admin; sanchalaks: team.sanchalaks
  *   DELETE /admin/invites/:id           the same rule, by the invite's role
+ *   GET/PUT /admin/invites/:id/permissions Super Admin; a pending invite's exceptions
  *   PATCH  /admin/team/:id              change role or mandal (same rule)
  *   DELETE /admin/team/:id              remove access (same rule)
  *   GET/PUT /admin/team/:id/permissions Super Admin; one person's exceptions
@@ -47,6 +48,8 @@ export type Invite = {
   role: TeamRole
   /** For a sanchalak invite, the mandal they will coordinate. */
   mandal: string | null
+  /** Has permission exceptions, applied when it is accepted. */
+  hasExceptions?: boolean
   status: InviteStatus
   invitedByName: string
   expiresAt: string
@@ -83,6 +86,7 @@ const keys = {
   invite: (token: string) => ["invite", token] as const,
   permissions: ["admin", "permissions"] as const,
   member: (id: string) => ["admin", "team", id, "permissions"] as const,
+  invitePermissions: (id: string) => ["admin", "invites", id, "permissions"] as const,
   changes: (page: number) => ["admin", "access-changes", page] as const,
 }
 
@@ -245,6 +249,27 @@ export function useSaveMemberPermissions(id: string) {
     mutationFn: (input: { grants: Permission[]; revokes: Permission[] }) =>
       api.put<{ grants: Permission[]; revokes: Permission[]; permissions: Permission[] }>(
         `/admin/team/${id}/permissions`,
+        input
+      ),
+    onSuccess: () => invalidateAccess(queryClient),
+  })
+}
+
+/** A pending invite's permissions: the same shape, before there is an account. */
+export function useInvitePermissions(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.invitePermissions(id),
+    queryFn: () => api.get<MemberPermissions>(`/admin/invites/${id}/permissions`),
+    enabled,
+  })
+}
+
+export function useSaveInvitePermissions(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { grants: Permission[]; revokes: Permission[] }) =>
+      api.put<{ grants: Permission[]; revokes: Permission[]; permissions: Permission[] }>(
+        `/admin/invites/${id}/permissions`,
         input
       ),
     onSuccess: () => invalidateAccess(queryClient),

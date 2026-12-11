@@ -1,16 +1,19 @@
+import { Menu } from "@base-ui/react/menu"
 import {
+  RiArrowDownSLine,
   RiCalendarScheduleLine,
   RiDashboardLine,
   RiExternalLinkLine,
   RiFileList3Line,
-  RiGroupLine,
   RiHistoryLine,
   RiHotelBedLine,
   RiKey2Line,
   RiLogoutBoxRLine,
   RiMenuLine,
+  RiMessage2Line,
   RiPieChart2Line,
   RiSendPlaneLine,
+  RiSettings3Line,
   RiShieldUserLine,
   RiShirtLine,
   RiSparkling2Line,
@@ -19,7 +22,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query"
 import { cn } from "cn"
 import * as React from "react"
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router"
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router"
 
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/primitives"
@@ -74,14 +77,6 @@ const NAV: NavItem[] = [
  */
 const EXTRA_NAV: NavItem[] = [
   {
-    to: "/guests",
-    label: "Guests",
-    short: "Guests",
-    icon: RiGroupLine,
-    nested: true,
-    permission: "guests.view",
-  },
-  {
     to: "/vastra",
     label: "Outfits",
     short: "Outfits",
@@ -90,64 +85,95 @@ const EXTRA_NAV: NavItem[] = [
   },
 ]
 
-const ADMIN_NAV: NavItem[] = [
+type NavMenu = {
+  label: string
+  icon: typeof RiDashboardLine
+  /** Runs of items, with a divider between runs. */
+  sections: NavItem[][]
+}
+
+/**
+ * Everything past the everyday tabs, in two menus. Thirteen tabs in a row no
+ * longer fit a laptop's width, and the ones grouped here are visited by a few
+ * people, now and then, so a click to reach them costs little. On a phone
+ * they are the headed sections of the "More" sheet.
+ */
+const MENUS: NavMenu[] = [
   {
-    to: "/admin/assistant",
-    label: "Assistant",
-    short: "Assistant",
-    icon: RiSparkling2Line,
-    permission: "assistant.use",
+    label: "Messages",
+    icon: RiMessage2Line,
+    sections: [
+      [
+        {
+          to: "/admin/messages",
+          label: "Send messages",
+          short: "Send",
+          icon: RiSendPlaneLine,
+          // Also lit while writing a new message and on a past send.
+          nested: true,
+          permission: "messages.send",
+        },
+        {
+          to: "/admin/whatsapp",
+          label: "WhatsApp",
+          short: "WhatsApp",
+          icon: RiWhatsappLine,
+          permission: "whatsapp.view",
+        },
+      ],
+    ],
   },
   {
-    to: "/admin/reports",
-    label: "Reports",
-    short: "Reports",
-    icon: RiPieChart2Line,
-    permission: "reports.view",
-  },
-  {
-    to: "/admin/schedule",
-    label: "Schedule",
-    short: "Schedule",
-    icon: RiCalendarScheduleLine,
-    permission: "schedule.edit",
-  },
-  {
-    to: "/admin/logs",
-    label: "Logs",
-    short: "Logs",
-    icon: RiHistoryLine,
-    permission: "logs.view",
-  },
-  {
-    to: "/admin/messages",
-    label: "Send messages",
-    short: "Send",
-    icon: RiSendPlaneLine,
-    // Also lit while writing a new message and on a past send.
-    nested: true,
-    permission: "messages.send",
-  },
-  {
-    to: "/admin/whatsapp",
-    label: "WhatsApp",
-    short: "WhatsApp",
-    icon: RiWhatsappLine,
-    permission: "whatsapp.view",
-  },
-  {
-    to: "/admin",
-    label: "Team",
-    short: "Team",
-    icon: RiShieldUserLine,
-    permission: "team.view",
-  },
-  {
-    to: "/admin/permissions",
-    label: "Permissions",
-    short: "Permissions",
-    icon: RiKey2Line,
-    superAdmin: true,
+    label: "Admin",
+    icon: RiSettings3Line,
+    sections: [
+      [
+        {
+          to: "/admin/assistant",
+          label: "Assistant",
+          short: "Assistant",
+          icon: RiSparkling2Line,
+          permission: "assistant.use",
+        },
+        {
+          to: "/admin/reports",
+          label: "Reports",
+          short: "Reports",
+          icon: RiPieChart2Line,
+          permission: "reports.view",
+        },
+        {
+          to: "/admin/schedule",
+          label: "Schedule",
+          short: "Schedule",
+          icon: RiCalendarScheduleLine,
+          permission: "schedule.edit",
+        },
+        {
+          to: "/admin/logs",
+          label: "Logs",
+          short: "Logs",
+          icon: RiHistoryLine,
+          permission: "logs.view",
+        },
+      ],
+      [
+        {
+          to: "/admin",
+          label: "Team",
+          short: "Team",
+          icon: RiShieldUserLine,
+          permission: "team.view",
+        },
+        {
+          to: "/admin/permissions",
+          label: "Permissions",
+          short: "Permissions",
+          icon: RiKey2Line,
+          superAdmin: true,
+        },
+      ],
+    ],
   },
 ]
 
@@ -202,27 +228,109 @@ function SignedInAs() {
   )
 }
 
+/** Whether `item` is the page at `pathname`, as NavLink would light it. */
+const isAt = (item: NavItem, pathname: string) =>
+  pathname === item.to || (!!item.nested && pathname.startsWith(`${item.to}/`))
+
+const deskTabClass = (active: boolean) =>
+  cn(
+    "-mb-px flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-2 py-2 text-xs/relaxed text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:text-foreground md:px-2.5",
+    active && "border-primary font-medium text-foreground"
+  )
+
+/**
+ * One of the desktop bar's menus. Its trigger is lit like a tab while one of
+ * its pages is open, and that page is marked inside it. A menu left with a
+ * single page for this person is drawn as that page's own tab instead: a
+ * dropdown holding one link is a click for nothing.
+ */
+function DeskMenu({ menu }: { menu: NavMenu }) {
+  const { pathname } = useLocation()
+  const items = menu.sections.flat()
+  const active = items.some((item) => isAt(item, pathname))
+  const Icon = menu.icon
+
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger className={cn(deskTabClass(active), "cursor-pointer")}>
+        <Icon className="hidden size-3.5 md:block" />
+        {menu.label}
+        <RiArrowDownSLine className="size-3.5 transition-transform [[data-popup-open]>&]:rotate-180" />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner sideOffset={4} align="start" className="z-50">
+          <Menu.Popup className="min-w-48 origin-[var(--transform-origin)] rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg transition-[scale,opacity] duration-150 outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
+            {menu.sections.map((section, i) => (
+              <React.Fragment key={section[0].to}>
+                {i > 0 && <Menu.Separator className="my-1 h-px bg-border" />}
+                {section.map((item) => {
+                  const here = isAt(item, pathname)
+                  const ItemIcon = item.icon
+                  return (
+                    <Menu.LinkItem
+                      key={item.to}
+                      closeOnClick
+                      aria-current={here ? "page" : undefined}
+                      render={<Link to={item.to} />}
+                      className={cn(
+                        "flex h-8 cursor-pointer items-center gap-2 rounded-md px-2.5 text-xs text-foreground outline-none data-highlighted:bg-muted",
+                        here &&
+                          "bg-primary/10 font-medium text-primary data-highlighted:bg-primary/15"
+                      )}
+                    >
+                      <ItemIcon className="size-3.5" />
+                      {item.label}
+                    </Menu.LinkItem>
+                  )
+                })}
+              </React.Fragment>
+            ))}
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  )
+}
+
+/** A plain desktop tab. */
+function DeskTab({ item }: { item: NavItem }) {
+  const Icon = item.icon
+  return (
+    <NavLink
+      to={item.to}
+      end={!item.nested}
+      className={({ isActive }) => deskTabClass(isActive)}
+    >
+      <Icon className="hidden size-3.5 md:block" />
+      {item.label}
+    </NavLink>
+  )
+}
+
 const tabClass = (active: boolean) =>
   cn(
     "flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-3xs text-muted-foreground transition-colors",
     active && "font-medium text-primary"
   )
 
+/** A run of the "More" sheet, headed when it is one of the menus. */
+type MoreSection = { heading?: string; items: NavItem[] }
+
 /**
  * The phone tab bar. Five slots at most: at 375px and in this monospace font,
  * a sixth label no longer fits. The four everyday screens are always tabs;
- * anything beyond (Guests, the admin screens) goes behind "More", a sheet
+ * anything beyond (Outfits, the admin screens) goes behind "More", a sheet
  * that opens above the bar.
  */
-function PhoneNav({ main, more }: { main: NavItem[]; more: NavItem[] }) {
+function PhoneNav({ main, more }: { main: NavItem[]; more: MoreSection[] }) {
   const { pathname } = useLocation()
   // Open only on the page it was opened on, so following a link in it, or
   // any other navigation, closes it without an effect.
   const [openOn, setOpenOn] = React.useState<string | null>(null)
   const open = openOn === pathname
   const setOpen = (next: boolean) => setOpenOn(next ? pathname : null)
-  const inMore = more.some(
-    ({ to }) => pathname === to || pathname.startsWith(`${to}/`)
+  const inMore = more.some(({ items }) =>
+    items.some(({ to }) => pathname === to || pathname.startsWith(`${to}/`))
   )
 
   // Escape closes it too.
@@ -247,24 +355,36 @@ function PhoneNav({ main, more }: { main: NavItem[]; more: NavItem[] }) {
             id="more-menu"
             className="absolute inset-x-0 bottom-(--bottom-nav-h) rounded-t-xl border-t border-border bg-background p-2 shadow-lg"
           >
-            <ul className="flex flex-col">
-              {more.map(({ to, label, icon: Icon, nested }) => (
-                <li key={to}>
-                  <NavLink
-                    to={to}
-                    end={!nested}
-                    className={({ isActive }) =>
-                      cn(
-                        "flex h-12 items-center gap-3 rounded-md px-3 text-xs text-foreground hover:bg-muted",
-                        isActive && "bg-primary/10 font-medium text-primary"
-                      )
-                    }
-                  >
-                    <Icon className="size-5" />
-                    {label}
-                  </NavLink>
-                </li>
-              ))}
+            <ul className="flex max-h-[70svh] flex-col overflow-y-auto">
+              {more.flatMap(({ heading, items }) => [
+                ...(heading
+                  ? [
+                      <li
+                        key={heading}
+                        className="mt-1 border-t border-border px-3 pt-2 pb-1 text-3xs tracking-wide text-muted-foreground uppercase"
+                      >
+                        {heading}
+                      </li>,
+                    ]
+                  : []),
+                ...items.map(({ to, label, icon: Icon, nested }) => (
+                  <li key={to}>
+                    <NavLink
+                      to={to}
+                      end={!nested}
+                      className={({ isActive }) =>
+                        cn(
+                          "flex h-12 items-center gap-3 rounded-md px-3 text-xs text-foreground hover:bg-muted",
+                          isActive && "bg-primary/10 font-medium text-primary"
+                        )
+                      }
+                    >
+                      <Icon className="size-5" />
+                      {label}
+                    </NavLink>
+                  </li>
+                )),
+              ])}
               <li className="mt-1 border-t border-border pt-1">
                 <a
                   href="/schedule"
@@ -274,17 +394,6 @@ function PhoneNav({ main, more }: { main: NavItem[]; more: NavItem[] }) {
                 >
                   <RiExternalLinkLine className="size-5" />
                   Public schedule
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/guests/register"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex h-12 items-center gap-3 rounded-md px-3 text-xs text-muted-foreground hover:bg-muted"
-                >
-                  <RiExternalLinkLine className="size-5" />
-                  Guest form
                 </a>
               </li>
             </ul>
@@ -338,8 +447,22 @@ export function AppShell() {
   const shown = (item: NavItem) =>
     item.superAdmin ? superAdmin : !item.permission || can(item.permission)
   const main = NAV.filter(shown)
-  const more = [...EXTRA_NAV, ...ADMIN_NAV].filter(shown)
-  const nav = [...main, ...more]
+  const extra = EXTRA_NAV.filter(shown)
+  // Each menu as this person may see it: sections they hold nothing in, and
+  // menus left empty, drop out.
+  const menus = MENUS.map((menu) => ({
+    ...menu,
+    sections: menu.sections
+      .map((section) => section.filter(shown))
+      .filter((section) => section.length > 0),
+  })).filter((menu) => menu.sections.length > 0)
+  const more: MoreSection[] = [
+    ...(extra.length > 0 ? [{ items: extra }] : []),
+    ...menus.map((menu) => ({
+      heading: menu.label,
+      items: menu.sections.flat(),
+    })),
+  ]
 
   // The header's height as --app-header-h, for anything that sticks just
   // below it (BackLink). Measured, since it is taller from `sm` up where the
@@ -402,23 +525,18 @@ export function AppShell() {
           </div>
         </div>
 
-        <nav className="mx-auto hidden w-full max-w-6xl gap-1 px-6 sm:flex">
-          {nav.map(({ to, label, icon: Icon, nested }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={!nested}
-              className={({ isActive }) =>
-                cn(
-                  "-mb-px flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-2.5 py-2 text-xs/relaxed text-muted-foreground transition-colors hover:text-foreground",
-                  isActive && "border-primary font-medium text-foreground"
-                )
-              }
-            >
-              <Icon className="size-3.5" />
-              {label}
-            </NavLink>
+        <nav className="mx-auto hidden w-full max-w-6xl gap-0.5 px-6 sm:flex md:gap-1">
+          {[...main, ...extra].map((item) => (
+            <DeskTab key={item.to} item={item} />
           ))}
+          {menus.map((menu) => {
+            const items = menu.sections.flat()
+            return items.length === 1 ? (
+              <DeskTab key={items[0].to} item={items[0]} />
+            ) : (
+              <DeskMenu key={menu.label} menu={menu} />
+            )
+          })}
         </nav>
       </header>
 

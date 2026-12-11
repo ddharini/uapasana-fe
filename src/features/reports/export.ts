@@ -16,7 +16,7 @@ export type ReportExport = {
   description: string[]
   people: number
   registrations: number
-  /** Lines under the totals, e.g. walk-in guests for a meal. */
+  /** Lines under the totals, if a report has any. */
   extra: string[]
   breakdown: Breakdown
   /** What the breakdown is by, e.g. "Mandal" or "Mandal × Gender". */

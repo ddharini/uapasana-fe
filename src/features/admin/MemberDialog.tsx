@@ -17,12 +17,16 @@ import type { Permission } from "@/lib/access"
 import { roleLabel } from "@/lib/auth-client"
 
 import {
+  useInvitePermissions,
   useMemberPermissions,
   usePermissionGrid,
   useRemoveMember,
+  useSaveInvitePermissions,
   useSaveMemberPermissions,
   useUpdateMember,
   type Admin,
+  type Invite,
+  type MemberPermissions as PermissionsData,
   type PermissionInfo,
   type TeamRole,
 } from "./api"
@@ -238,12 +242,74 @@ function Manage({
  * a later change to the role still reaches them.
  */
 function MemberPermissions({ member, onBack }: { member: Admin; onBack: () => void }) {
-  const grid = usePermissionGrid()
   const current = useMemberPermissions(member.id, true)
+  const save = useSaveMemberPermissions(member.id)
+  return (
+    <PermissionsEditor
+      name={member.name}
+      role={member.role as TeamRole}
+      current={current}
+      save={save}
+      backLabel="Back"
+      onBack={onBack}
+    />
+  )
+}
+
+/**
+ * The permissions of someone invited but not yet on the team, opened from
+ * their row under Invites (Super Admin only). The same editor as a member's;
+ * what is saved waits on the invite and becomes theirs when they accept it.
+ */
+export function InvitePermissionsDialog({
+  invite,
+  onOpenChange,
+}: {
+  invite: Invite | null
+  onOpenChange: (open: boolean) => void
+}) {
+  return (
+    <Dialog open={!!invite} onOpenChange={onOpenChange}>
+      <DialogContent>
+        {invite && (
+          <InvitePermissions key={invite.id} invite={invite} onDone={() => onOpenChange(false)} />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function InvitePermissions({ invite, onDone }: { invite: Invite; onDone: () => void }) {
+  const current = useInvitePermissions(invite.id, true)
+  const save = useSaveInvitePermissions(invite.id)
+  const name = invite.name || invite.email || invite.mobile || "They"
+  return (
+    <PermissionsEditor
+      name={name}
+      role={invite.role}
+      current={current}
+      save={save}
+      description={`Starts from what ${roleLabel(invite.role)} is given. What you change here is for ${name} only, and applies when they accept the invite.`}
+      backLabel="Close"
+      onBack={onDone}
+    />
+  )
+}
+
+type PermissionsSave = ReturnType<typeof useSaveMemberPermissions>
+
+/** Loads the catalogue and the person's current set, then the form. */
+function PermissionsEditor({
+  current,
+  ...props
+}: Omit<React.ComponentProps<typeof PermissionsForm>, "catalogue" | "fromRole" | "saved"> & {
+  current: { data?: PermissionsData; isError: boolean }
+}) {
+  const grid = usePermissionGrid()
   if (!grid.data || !current.data) {
     return (
       <>
-        <DialogHeader title={`${member.name}'s permissions`} />
+        <DialogHeader title={`${props.name}'s permissions`} />
         <DialogBody>
           {grid.isError || current.isError ? (
             <p className="text-2xs text-destructive">Could not load their permissions.</p>
@@ -255,32 +321,37 @@ function MemberPermissions({ member, onBack }: { member: Admin; onBack: () => vo
     )
   }
   return (
-    <MemberPermissionsForm
-      member={member}
+    <PermissionsForm
+      {...props}
       catalogue={grid.data.catalogue}
       fromRole={current.data.fromRole}
       saved={current.data.permissions}
-      onBack={onBack}
     />
   )
 }
 
-function MemberPermissionsForm({
-  member,
+function PermissionsForm({
+  name,
+  role,
   catalogue,
   fromRole: fromRoleList,
   saved: savedList,
+  save,
+  description,
+  backLabel,
   onBack,
 }: {
-  member: Admin
+  name: string
+  role: TeamRole
   catalogue: PermissionInfo[]
   fromRole: Permission[]
   saved: Permission[]
+  save: PermissionsSave
+  description?: string
+  backLabel: string
   onBack: () => void
 }) {
-  const save = useSaveMemberPermissions(member.id)
   const [draft, setDraft] = React.useState<Set<Permission>>(() => new Set(savedList))
-  const role = member.role as TeamRole
   const fromRole = new Set(fromRoleList)
   const grants = [...draft].filter((k) => !fromRole.has(k))
   const revokes = [...fromRole].filter((k) => !draft.has(k))
@@ -290,8 +361,11 @@ function MemberPermissionsForm({
   return (
     <>
       <DialogHeader
-        title={`${member.name}'s permissions`}
-        description={`Starts from what ${roleLabel(role)} is given. Anything you change here is for ${member.name} only.`}
+        title={`${name}'s permissions`}
+        description={
+          description ??
+          `Starts from what ${roleLabel(role)} is given. Anything you change here is for ${name} only.`
+        }
       />
       <DialogBody>
         <PermissionList
@@ -312,7 +386,7 @@ function MemberPermissionsForm({
       </DialogBody>
       <DialogFooter>
         <Button variant="ghost" size="lg" onClick={onBack}>
-          Back
+          {backLabel}
         </Button>
         {(grants.length > 0 || revokes.length > 0) && (
           <Button

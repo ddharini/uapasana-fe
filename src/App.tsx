@@ -37,16 +37,10 @@ const EditRegistration = page(
   () => import("@/routes/EditRegistration"),
   "EditRegistration"
 )
-const GuestEditor = page(() => import("@/routes/GuestEditor"), "GuestEditor")
 const CoordinatorPage = page(
   () => import("@/routes/CoordinatorPage"),
   "CoordinatorPage"
 )
-const GuestRegister = page(
-  () => import("@/routes/GuestRegister"),
-  "GuestRegister"
-)
-const Guests = page(() => import("@/routes/Guests"), "Guests")
 const Vastra = page(() => import("@/routes/Vastra"), "Vastra")
 const VastraRegister = page(
   () => import("@/routes/VastraRegister"),
@@ -158,8 +152,6 @@ export function App() {
             <Route path="/register/edit" element={<EditMyRegistration />} />
             {/* Public: the published schedule, the link shared with devotees. */}
             <Route path="/schedule" element={<PublicSchedule />} />
-            {/* Public: shared with devotees bringing day guests. */}
-            <Route path="/guests/register" element={<GuestRegister />} />
             {/* Public, in Gujarati: the Dashabdi outfits form, shared with the
                 Ahmedabad mandal only. */}
             <Route path="/vastra/register" element={<VastraRegister />} />
@@ -213,30 +205,6 @@ export function App() {
                 element={
                   <RequirePermission permission="accommodation.view">
                     <Accommodation />
-                  </RequirePermission>
-                }
-              />
-              <Route
-                path="guests"
-                element={
-                  <RequirePermission permission="guests.view">
-                    <Guests />
-                  </RequirePermission>
-                }
-              />
-              <Route
-                path="guests/new"
-                element={
-                  <RequirePermission permission="guests.view">
-                    <GuestEditor />
-                  </RequirePermission>
-                }
-              />
-              <Route
-                path="guests/:id/edit"
-                element={
-                  <RequirePermission permission="guests.view">
-                    <GuestEditor />
                   </RequirePermission>
                 }
               />

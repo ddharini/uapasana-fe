@@ -12,7 +12,6 @@ import {
   occupancyOf,
   roomList,
 } from "@/features/accommodation/mandal-stays"
-import type { GuestVisit } from "@/features/guests/api"
 import {
   displayName,
   formatIndiaFlight,
@@ -41,7 +40,6 @@ import {
   listRows,
   staysNight,
   takesMeal,
-  walkInGuests,
   type Column,
   type Dimension,
   type ListMode,
@@ -69,7 +67,6 @@ import { formatTime } from "@/lib/time"
 
 export type ToolData = {
   registrations: Registration[]
-  guestVisits: GuestVisit[]
   accommodation: AccommodationData
 }
 
@@ -79,7 +76,6 @@ export type Card =
   | { kind: "meals"; input: MealInput }
   | { kind: "registrations"; ids: string[] }
   | { kind: "accommodation"; input: AccommodationInput }
-  | { kind: "guests"; input: GuestsInput }
 
 export type ToolOutcome = { result: unknown; card?: Card }
 
@@ -340,7 +336,6 @@ export function computeReport(data: ToolData, report: Report) {
     registrations: new Set(people.map((p) => p.registration.id)).size,
     breakdown: breakDown(people, report.by, report.across),
     list: listRows(people, report.columns, report.mode),
-    walkIns: walkInGuests(data.guestVisits, report),
   }
 }
 
@@ -350,7 +345,7 @@ function runDevoteeReport(
   defaults: ToolDefaults
 ): ToolOutcome {
   const report = reportOf(input, defaults)
-  const { people, registrations, breakdown, list, walkIns } = computeReport(
+  const { people, registrations, breakdown, list } = computeReport(
     data,
     report
   )
@@ -365,7 +360,6 @@ function runDevoteeReport(
       registrations,
       male,
       female: people.length - male,
-      ...(walkIns != null ? { walk_in_guests_also_eating: walkIns } : {}),
       breakdown: {
         by: DIMENSIONS[report.by].label,
         ...(grid
@@ -411,7 +405,7 @@ export type MealInput = {
 const mealCounts: ToolDefinition = {
   name: "meal_counts",
   description:
-    "Plates for every meal of every event day: devotees taking breakfast, lunch and dinner each day, plus walk-in day guests (lunch and dinner only). For the kitchen's overall plan. For one meal broken down by mandal, gender etc., or for the names, use devotee_report with mealDay and meal.",
+    "Plates for every meal of every event day: devotees taking breakfast, lunch and dinner each day. For the kitchen's overall plan. For one meal broken down by mandal, gender etc., or for the names, use devotee_report with mealDay and meal.",
   input_schema: {
     type: "object",
     properties: {
@@ -419,12 +413,12 @@ const mealCounts: ToolDefinition = {
       mandal: {
         type: "string",
         enum: ALL_MANDALS,
-        description: "Only this mandal's devotees and guests.",
+        description: "Only this mandal's devotees.",
       },
       region: {
         type: "string",
         enum: Object.keys(REGIONS),
-        description: `Only devotees and guests from here: ${legend(Object.entries(REGIONS))}.`,
+        description: `Only devotees from here: ${legend(Object.entries(REGIONS))}.`,
       },
     },
     additionalProperties: false,
@@ -454,12 +448,7 @@ export function computeMeals(data: ToolData, input: MealInput) {
       const devotees = people.filter((p) =>
         takesMeal(p.member, day, meal)
       ).length
-      const guests =
-        walkInGuests(data.guestVisits, {
-          ...base,
-          filters: { ...filters, mealDay: day, meal },
-        }) ?? 0
-      return { meal, devotees, guests }
+      return { meal, devotees }
     }),
   }))
 }
@@ -486,10 +475,7 @@ function runMealCounts(
       days: computeMeals(data, parsed).map(({ day, meals }) => ({
         day: formatDay(day),
         ...Object.fromEntries(
-          meals.map((m) => [
-            m.meal,
-            { devotees: m.devotees, walk_in_guests: m.guests },
-          ])
+          meals.map((m) => [m.meal, m.devotees])
         ),
       })),
     },
@@ -786,88 +772,6 @@ function runAccommodation(
 }
 
 /* ------------------------------------------------------------------ */
-/* walk_in_guests                                                      */
-/* ------------------------------------------------------------------ */
-
-export type GuestsInput = { date?: string; mandal?: string }
-
-const walkInGuestsTool: ToolDefinition = {
-  name: "walk_in_guests",
-  description:
-    "Walk-in day guests: friends and family a devotee (the host) brings for a day to attend and eat, entered on the Guests screen. Counted, not registered. Returns per-day totals (guests, lunch, dinner) and each host's entry with their mobile.",
-  input_schema: {
-    type: "object",
-    properties: {
-      date: {
-        type: "string",
-        enum: [...EVENT.days],
-        description: `Only this day. ${DAY_LEGEND}.`,
-      },
-      mandal: {
-        type: "string",
-        enum: ALL_MANDALS,
-        description: "Only hosts from this mandal.",
-      },
-    },
-    additionalProperties: false,
-  },
-}
-
-export function computeGuests(visits: GuestVisit[], input: GuestsInput) {
-  const entries = visits.filter(
-    (v) =>
-      (!input.mandal || v.hostMandal === input.mandal) &&
-      (!input.date || v.days.some((d) => d.date === input.date))
-  )
-  const days = EVENT.days
-    .filter((day) => !input.date || day === input.date)
-    .map((day) => {
-      const that = entries.flatMap((v) => v.days.filter((d) => d.date === day))
-      const sum = (pick: (d: GuestVisit["days"][number]) => boolean) =>
-        that.filter(pick).reduce((n, d) => n + d.guests, 0)
-      return {
-        day,
-        guests: sum(() => true),
-        lunch: sum((d) => d.meals.includes("lunch")),
-        dinner: sum((d) => d.meals.includes("dinner")),
-      }
-    })
-  return { entries, days }
-}
-
-export const guestDaysText = (visit: GuestVisit, only?: string) =>
-  visit.days
-    .filter((d) => !only || d.date === only)
-    .map(
-      (d) =>
-        `${formatDay(d.date)}: ${d.guests}${d.meals.length ? ` (${d.meals.join(", ")})` : ""}`
-    )
-    .join("; ")
-
-function runWalkInGuests(input: Input, data: ToolData): ToolOutcome {
-  const parsed: GuestsInput = {
-    date: choiceOf(input, "date", [...EVENT.days]),
-    mandal: choiceOf(input, "mandal", ALL_MANDALS),
-  }
-  const { entries, days } = computeGuests(data.guestVisits, parsed)
-  return {
-    card: { kind: "guests", input: parsed },
-    result: {
-      days: days.map((d) => ({ ...d, day: formatDay(d.day) })),
-      entries: entries.length,
-      hosts: entries.slice(0, MODEL_ROWS).map((v) => ({
-        host: v.hostName,
-        mobile: formatMobile(v.hostMobile),
-        mandal: v.hostMandal,
-        days: guestDaysText(v, parsed.date),
-        ...(v.guestNames ? { guest_names: v.guestNames } : {}),
-        ...(v.notes ? { notes: v.notes } : {}),
-      })),
-    },
-  }
-}
-
-/* ------------------------------------------------------------------ */
 /* The set                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -879,7 +783,6 @@ const RUN: Record<
   meal_counts: runMealCounts,
   find_registrations: runFindRegistrations,
   accommodation: runAccommodation,
-  walk_in_guests: runWalkInGuests,
 }
 
 /** Sent with every turn, in this order — the same bytes each time, so they cache. */
@@ -888,7 +791,6 @@ export const TOOLS: ToolDefinition[] = [
   mealCounts,
   findRegistrations,
   accommodation,
-  walkInGuestsTool,
 ]
 
 /** What each tool is doing, for the line shown while it runs. */
@@ -903,8 +805,6 @@ export function toolLabel(name: string, input: unknown): string {
       return `Looking up “${typeof i.query === "string" ? i.query : ""}”`
     case "accommodation":
       return "Accommodation"
-    case "walk_in_guests":
-      return "Walk-in guests"
     default:
       return name
   }
@@ -923,11 +823,10 @@ export function runTool(
 
 /** Which data each tool reads, so only that is loaded. */
 export const TOOL_NEEDS: Record<string, (keyof ToolData)[]> = {
-  devotee_report: ["registrations", "guestVisits"],
-  meal_counts: ["registrations", "guestVisits"],
+  devotee_report: ["registrations"],
+  meal_counts: ["registrations"],
   find_registrations: ["registrations"],
   accommodation: ["registrations", "accommodation"],
-  walk_in_guests: ["guestVisits"],
 }
 
 /** A card's heading: on the card, in History and in the team's list. */
@@ -941,14 +840,9 @@ export function cardTitle(card: Card): string {
       return card.ids.length === 1 ? "Registration" : "Registrations"
     case "accommodation":
       return ["Accommodation", card.input.mandal].filter(Boolean).join(" · ")
-    case "guests":
-      return [
-        "Walk-in guests",
-        card.input.date && formatDay(card.input.date),
-        card.input.mandal,
-      ]
-        .filter(Boolean)
-        .join(" · ")
+    // A card from a chat saved before walk-in guests were removed (2026-12-11).
+    default:
+      return "Earlier answer"
   }
 }
 
@@ -981,7 +875,6 @@ export function shareKeyOf(card: Card): string | undefined {
     }
     case "meals":
     case "accommodation":
-    case "guests":
       return stable(card)
     case "registrations":
       return undefined

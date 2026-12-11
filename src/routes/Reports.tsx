@@ -24,7 +24,6 @@ import {
 } from "@/components/ui/dialog"
 import { EmptyState, Skeleton } from "@/components/ui/primitives"
 import { NativeSelect } from "@/components/ui/select"
-import { useGuestVisits } from "@/features/guests/api"
 import { useRegistrations } from "@/features/registrations/api"
 import { Chip, FilterPicker } from "@/features/reports/FilterBar"
 import {
@@ -47,8 +46,6 @@ import {
   readReport,
   registrationIdsOf,
   reportExport,
-  walkInGuests,
-  walkInLine,
   withDataDays,
   writeReport,
   type Column,
@@ -274,23 +271,14 @@ export function Reports() {
   const dummyCount = (registrations ?? []).filter((r) => r.isSample).length
   const male = people.filter((p) => p.member.gender === "male").length
 
-  // Walk-in guests only count towards meals.
   const { meal, mealDay } = report.filters
-  const { data: guestVisits } = useGuestVisits({
-    enabled: Boolean(meal || mealDay),
-  })
-  const walkIns = React.useMemo(
-    () => (guestVisits ? walkInGuests(guestVisits, report) : null),
-    [guestVisits, report]
-  )
-  const walkIn = walkInLine(walkIns, report)
 
   const blank = isBlank(report)
 
   const runExport = async (kind: "excel" | "pdf") => {
     setExporting(kind)
     setExportError(null)
-    const file = reportExport(report, people, walkIn ? [walkIn] : [], filters)
+    const file = reportExport(report, people, [], filters)
     try {
       const { download, excelFile, pdfFile } =
         await import("@/features/reports/export")
@@ -461,11 +449,6 @@ export function Reports() {
                   {number.format(male)} male ·{" "}
                   {number.format(people.length - male)} female
                 </p>
-                {walkIn && (
-                  <p className="text-xs/relaxed text-muted-foreground">
-                    {walkIn}
-                  </p>
-                )}
                 {(meal || mealDay) && (
                   <p className="text-2xs/relaxed text-muted-foreground">
                     Everyone eats every meal between arriving and leaving; the

@@ -475,8 +475,8 @@ export function Assistant() {
                 ))}
               </ul>
               <p className="text-2xs/relaxed text-muted-foreground">
-                The Assistant only reads: it cannot change registrations, rooms
-                or guests. Its numbers come from the same data as Reports. You
+                The Assistant only reads: it cannot change registrations or
+                rooms. Its numbers come from the same data as Reports. You
                 can ask in Gujarati or Hindi too, in their own script or typed
                 in English letters (“29 na ketla loko avshe?”). Your chats are
                 kept for 30 days (History).

@@ -9,7 +9,6 @@ import {
   isLocalMandal,
   type TimeSlot,
 } from "@/config/event"
-import type { GuestMeal, GuestVisit } from "@/features/guests/api"
 import {
   displayName,
   formatIndiaFlight,
@@ -1293,39 +1292,8 @@ export const fromPreset = (preset: Preset, current: Report): Report => ({
 })
 
 /* ------------------------------------------------------------------ */
-/* Walk-in guests and exports                                          */
+/* Exports                                                             */
 /* ------------------------------------------------------------------ */
-
-/**
- * Walk-in guests eat too. They are counted, not named, so they only add to a
- * meal count — narrowed by mandal, the one thing known about them. Null when
- * the report is not about meals.
- */
-export function walkInGuests(guestVisits: GuestVisit[], report: Report) {
-  const { meal, mealDay, mandal, region } = report.filters
-  if (!(meal || mealDay)) return null
-  if (meal === "breakfast") return 0
-  return guestVisits
-    .filter(
-      (visit) =>
-        (!mandal || visit.hostMandal === mandal) &&
-        (!region || regionOf(visit.hostMandal) === region)
-    )
-    .flatMap((visit) => visit.days)
-    .filter(
-      (day) =>
-        (!mealDay || day.date === mealDay) &&
-        (meal ? day.meals.includes(meal as GuestMeal) : day.meals.length > 0)
-    )
-    .reduce((sum, day) => sum + day.guests, 0)
-}
-
-/** "Plus 12 walk-in guests taking dinner on 30 Jan (…)", or null for none. */
-export function walkInLine(walkIns: number | null, report: Report) {
-  if (walkIns == null || walkIns === 0) return null
-  const { meal, mealDay } = report.filters
-  return `Plus ${walkIns.toLocaleString("en-IN")} walk-in guests taking ${meal ? MEALS[meal as Meal].toLowerCase() : "a meal"}${mealDay ? ` on ${formatDay(mealDay)}` : ""} (from the Guests screen, not in the list).`
-}
 
 /** Everything the Excel and PDF need for a report. */
 export function reportExport(

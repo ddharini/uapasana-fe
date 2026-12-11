@@ -224,7 +224,7 @@ function describeChange(
     Array.isArray(value) ? (value as string[]) : []
   switch (change.kind) {
     case "role":
-      return `${who}: ${roleLabel(before.role as string, before.mandal as string)} → ${roleLabel(after.role as string, after.mandal as string)}${after.viaInvite ? " (accepted an invite)" : ""}`
+      return `${who}: ${roleLabel(before.role as string, before.mandal as string)} → ${roleLabel(after.role as string, after.mandal as string)}${after.viaInvite ? (list(after.grants).length || list(after.revokes).length ? " (accepted an invite, with its own permissions)" : " (accepted an invite)") : ""}`
     case "mandal":
       return `${who} moved from ${String(before.mandal)} to ${String(after.mandal)}`
     case "removed":
@@ -242,7 +242,9 @@ function describeChange(
       const subject =
         change.kind === "role_permissions"
           ? roleLabel(change.role)
-          : who
+          : after.invite
+            ? `${who} (invited, not yet accepted)`
+            : who
       if (after.reset) return `${subject} reset to the defaults`
       const parts = [
         added.length ? `can now: ${added.join(", ")}` : "",

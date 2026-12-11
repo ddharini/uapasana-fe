@@ -15,8 +15,7 @@ const LINK = "{link}"
 
 /**
  * A public form's link, with the ways the team hands it on: copy, WhatsApp,
- * a QR code to print or post, and open. On the Registrations and Guests
- * screens.
+ * a QR code to print or post, and open. On the Registrations screen.
  */
 export function ShareLink({
   title,
