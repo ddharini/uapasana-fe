@@ -124,6 +124,7 @@ export const GU: Record<string, string> = {
   Jasdan: "જસદણ",
   Visnagar: "વિસનગર",
   Delhi: "દિલ્હી",
+  "Uttar Pradesh": "ઉત્તર પ્રદેશ",
   "South Gujarat": "દક્ષિણ ગુજરાત",
   "North Gujarat": "ઉત્તર ગુજરાત",
   "Central Gujarat": "મધ્ય ગુજરાત",

@@ -101,7 +101,15 @@ export const MANDAL_GROUPS = [
   },
   {
     label: "Rest of India",
-    mandals: ["Mumbai", "Pune", "Hyderabad", "Chennai", "Kochi", "Delhi"],
+    mandals: [
+      "Mumbai",
+      "Pune",
+      "Hyderabad",
+      "Chennai",
+      "Kochi",
+      "Delhi",
+      "Uttar Pradesh",
+    ],
   },
   {
     label: "International",
