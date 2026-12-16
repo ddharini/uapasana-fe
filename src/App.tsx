@@ -61,6 +61,7 @@ const PublicSchedule = page(
 const Register = page(() => import("@/routes/Register"), "Register")
 const Reports = page(() => import("@/routes/Reports"), "Reports")
 const ReportApp = page(() => import("@/routes/ReportApp"), "ReportApp")
+const LiveReport = page(() => import("@/routes/LiveReport"), "LiveReport")
 const RegistrationDetail = page(
   () => import("@/routes/RegistrationDetail"),
   "RegistrationDetail"
@@ -161,6 +162,10 @@ export function App() {
             <Route path="/coordinator/:key" element={<CoordinatorPage />} />
             {/* Public: an invitee may not have an account yet. */}
             <Route path="/invite/:token" element={<AcceptInvite />} />
+            {/* Public, read-only: the daily reports as a spreadsheet, at the one
+                link the 4 pm WhatsApp message carries (src/features/live-report).
+                The key in it is what opens it. */}
+            <Route path="/live-report/:key" element={<LiveReport />} />
             {/* Full screen, outside the desk's layout: the Report App has its
                 own header and bottom bar, like an app on the phone. */}
             <Route

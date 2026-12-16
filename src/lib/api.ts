@@ -9,6 +9,9 @@
 
 const BASE_URL = import.meta.env.VITE_API_URL ?? "/api"
 
+/** An API address for a plain link (a download), where `request` cannot be used. */
+export const apiUrl = (path: string) => `${BASE_URL}${path}`
+
 /**
  * A failed request, carrying the backend's own `code` where it sent one.
  *

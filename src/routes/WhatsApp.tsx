@@ -23,6 +23,7 @@ import {
   type Reply,
   type SentMessage,
 } from "@/features/whatsapp/api"
+import { ReportLinkCard } from "@/features/live-report/ReportLinkCard"
 import { formatMobile } from "@/lib/phone"
 
 const TABS = { replies: "Replies", sent: "Sent" } as const
@@ -46,6 +47,12 @@ const PURPOSE: Record<string, string> = {
   "whatsapp:registration_confirmation": "Registration confirmation",
   "whatsapp:stay-details": "Room details",
   "whatsapp:test": "Test",
+  "whatsapp:daily_report": "Daily report (Excel)",
+  "whatsapp:daily_report_test": "Daily report (Excel), test",
+  "whatsapp:daily_youth_report": "Youth Convention report (Excel)",
+  "whatsapp:daily_youth_report_test": "Youth Convention report (Excel), test",
+  "whatsapp:daily_report_link": "Daily report (live link)",
+  "whatsapp:daily_report_link_test": "Daily report (live link), test",
 }
 
 const LANGUAGE: Record<string, string> = { en: "English", gu: "Gujarati" }
@@ -324,6 +331,7 @@ export function WhatsApp() {
     <>
       {header}
       <div className="flex flex-col gap-3">
+        <ReportLinkCard />
         {tabs}
         <Card className="gap-3">
           <div className="flex flex-col gap-2 sm:flex-row">

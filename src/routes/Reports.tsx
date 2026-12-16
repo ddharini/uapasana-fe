@@ -332,7 +332,8 @@ export function Reports() {
             desk,
             table,
             deskGrid(registrations ?? [], report, table, true),
-            report
+            report,
+            registrations ?? []
           )
         : reportExport(report, people, [], filters)
     try {

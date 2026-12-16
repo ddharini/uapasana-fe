@@ -9,6 +9,7 @@ import {
   STATUS_SETS,
   countedPeople,
   daysFrom,
+  listRows,
   passes,
   type Column,
   type Dimension,
@@ -75,6 +76,13 @@ export type DeskTable = {
   columns: DeskColumn[]
   /** Optional rows under each day, e.g. the kitchen's age groups. */
   split?: { label: string; rows: { label: string; filters: Record<string, string> }[] }
+  /**
+   * The People sheet of the Excel file: everyone in the table, a row each
+   * (or a registration each, when the drill counts registrations).
+   * Defaults to the drilled report's columns plus arrival, departure and the
+   * family contact — the details a team phones round with.
+   */
+  listColumns?: Column[]
   /** How a tapped number opens: its breakdown, list, columns and order. */
   drill: Pick<Report, "by" | "view" | "mode" | "columns"> & {
     across?: Dimension
@@ -564,6 +572,18 @@ export const DESKS: Desk[] = [
           mode: "people",
           columns: ["code", "name", "gender", "age", "mandal", "mobile"],
         },
+        listColumns: [
+          "code",
+          "name",
+          "gender",
+          "age",
+          "mandal",
+          "mobile",
+          "arrival",
+          "departure",
+          "contact",
+          "contactMobile",
+        ],
       },
     ],
     lists: [
@@ -786,12 +806,28 @@ const cellText = (cell: DeskCell, withPeople: boolean) =>
       ? `${cell.value} (${cell.people} people)`
       : cell.value
 
-/** A desk's table as a file: the grid, every day and the age split included. */
+const LIST_EXTRAS: Column[] = ["arrival", "departure", "contactMobile"]
+
+/** The People sheet's columns: the table's own, or its drill's plus the extras. */
+const listColumnsOf = (table: DeskTable): Column[] =>
+  table.listColumns ?? [
+    ...table.drill.columns,
+    ...LIST_EXTRAS.filter((c) => !table.drill.columns.includes(c)),
+  ]
+
+/**
+ * A desk's table as a file: the grid, every day and the age split included,
+ * and everyone it counts on a People sheet (2026-12-16: the owner wanted the
+ * names behind the numbers in the Excel, not only the summary). The PDF stays
+ * the grid alone — the kitchen's wall sheet, and the whole event as a list
+ * would run to dozens of pages.
+ */
 export function deskExport(
   desk: Desk,
   table: DeskTable,
   grid: DeskGrid,
-  counting: Pick<Report, "status" | "dummy">
+  counting: Pick<Report, "status" | "dummy">,
+  registrations: Registration[]
 ): ReportExport {
   const withPeople = table.columns.some((c) => c.withPeople)
   const title =
@@ -803,6 +839,18 @@ export function deskExport(
       ...s.cells.map((c) => cellText(c, withPeople)),
     ]),
   ])
+  // The same people `deskGrid` counts: the counting set, then the table's base.
+  const people = countedPeople(registrations, counting).filter((p) =>
+    passes(p, table.base)
+  )
+  // Per registration where the desk counts that way (vehicles, pickups): a
+  // family's vehicles on every member's row would add up to too many.
+  const list = listRows(
+    people,
+    listColumnsOf(table),
+    table.drill.mode,
+    table.drill.sort ?? ["mandal", "code"]
+  )
   return {
     title,
     description: [
@@ -821,6 +869,8 @@ export function deskExport(
       ],
       total: ["Total", ...grid.total.map((c) => cellText(c, withPeople))],
     },
-    list: { header: [], rows: [] },
+    list: { header: list.header, rows: list.rows.map((row) => row.cells) },
+    listSheet: "People",
+    listInPdf: false,
   }
 }

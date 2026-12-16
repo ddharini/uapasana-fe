@@ -39,6 +39,11 @@
     --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
     --sidebar-border: oklch(0.92 0.004 286.32);
     --sidebar-ring: oklch(0.705 0.015 286.067);
+    /* The live report's two fills, the daily Excel file's own colours
+       (upasana-be src/lib/daily-report.ts ROW_STYLE): mandal bands and
+       column headings. */
+    --sheet-band: #fce9c8;
+    --sheet-header: #e8eef7;
 }
 
 .dark {
@@ -73,9 +78,13 @@
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(1 0 0 / 10%);
     --sidebar-ring: oklch(0.552 0.016 285.938);
+    --sheet-band: color-mix(in oklch, #fce9c8 22%, var(--background));
+    --sheet-header: color-mix(in oklch, #e8eef7 16%, var(--background));
 }
 
 @theme inline {
+    --color-sheet-band: var(--sheet-band);
+    --color-sheet-header: var(--sheet-header);
     --font-mono: 'Geist Mono Variable', monospace;
     --font-heading: 'Instrument Sans Variable', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);

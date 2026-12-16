@@ -24,8 +24,12 @@ export type ReportExport = {
   breakdownLabel?: string
   /** A ready table in place of the breakdown: a team desk's grid. */
   table?: SummaryTable
-  /** Empty for a desk: no list sheet or pages. */
+  /** One row per person; with no header, no list sheet or pages. */
   list: { header: string[]; rows: (string | number)[][] }
+  /** The list sheet's tab name. Default "List". */
+  listSheet?: string
+  /** False keeps the list out of the PDF (a desk's: the grid is the sheet). */
+  listInPdf?: boolean
 }
 
 type SummaryTable = {
@@ -147,7 +151,7 @@ export async function excelFile(report: ReportExport): Promise<ReportFile> {
       ? [
           {
             data: list,
-            sheet: "List",
+            sheet: report.listSheet ?? "List",
             columns: widths(list),
             stickyRowsCount: 1,
           },
@@ -254,7 +258,7 @@ export async function pdfFile(report: ReportExport): Promise<ReportFile> {
     didParseCell: alignNumbers,
   })
 
-  if (report.list.rows.length > 0) {
+  if (report.list.rows.length > 0 && report.listInPdf !== false) {
     autoTable(doc, {
       startY: lastY() + 22,
       margin: { left: margin, right: margin, top: margin },
