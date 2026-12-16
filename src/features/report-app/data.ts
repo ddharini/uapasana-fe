@@ -5,13 +5,14 @@ import {
   type TimeSlot,
 } from "@/config/event"
 import { isSevak, travelOf, wantsBed } from "@/features/registrations/stay"
-import type { Registration } from "@/features/registrations/types"
+import type { Registration, TravelMode } from "@/features/registrations/types"
 import { formatMobile } from "@/lib/phone"
 
 /**
  * The Report App: a phone-first dashboard over every devotee, laid out like
  * the team's "Dashabdi mobile dashboard" (an HTML file built from the Excel
- * export on 11 Dec 2026), but on the live data and the signed-in person's
+ * export on 11 Dec 2026, revised 15 Dec with travel by rail / flight / road,
+ * new age bands and fixed arrival / leaving ranges), but on the live data and the signed-in person's
  * access (a sanchalak still sees only their mandal — the server scopes
  * `GET /registrations`). Everything taps to filter; one banner says what is
  * filtered and clears it.
@@ -40,15 +41,27 @@ export type Row = {
   seva: boolean
   /** Null: not asked, or not answered. */
   youth: boolean | null
+  /** Rail, flight, or everything else (car, bus, local, not filled). */
+  travel: TravelGroup
   pickup: boolean
   drop: boolean
   assistance: boolean
   /** Lower-cased text the search box looks in. */
   haystack: string
+  /** The registration's contact, for the CSV. */
+  contact: string
+  /** ISO day the registration was made. */
+  registeredOn: string
 }
 
 /** An arrival or leaving "window": a day and a time of day. */
-export type Window = { key: string; label: string; sort: string }
+export type Window = {
+  key: string
+  label: string
+  sort: string
+  /** ISO day; empty for the folded "other days" window. */
+  date: string
+}
 
 const SLOTS = Object.keys(TIME_SLOTS) as TimeSlot[]
 const STAY: readonly string[] = STAY_DATES
@@ -62,12 +75,14 @@ function windowOf(point: { date: string; slot: TimeSlot }): Window {
       key: OTHER_DAYS,
       label: "Other days (Swayam Sevaks)",
       sort: "9",
+      date: "",
     }
   const slot = TIME_SLOTS[point.slot].split(" (")[0]
   return {
     key: `${point.date}|${point.slot}`,
     label: `${formatStayDate(point.date).split(" · ")[0]} · ${slot}`,
     sort: `${point.date}${SLOTS.indexOf(point.slot)}`,
+    date: point.date,
   }
 }
 
@@ -103,10 +118,13 @@ export function toRows(registrations: Registration[]): Row[] {
           accommodation: wantsBed(registration, member),
           seva: isSevak(registration, member),
           youth: member.attendsYouthConvention ?? null,
+          travel: travelGroupOf(trip.mode),
           pickup: !!trip.needsPickup,
           drop: !!trip.needsDrop,
           assistance: member.needsAssistance,
           haystack: "",
+          contact: contact?.fullName ?? "",
+          registeredOn: registration.createdAt.slice(0, 10),
         }
         row.haystack = [
           row.code,
@@ -124,16 +142,37 @@ export function toRows(registrations: Registration[]): Row[] {
 }
 
 /* ------------------------------------------------------------------ */
+/* Travel                                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The reference's three ways to come: rail, flight, and the rest by road
+ * (car, mandal bus, ST, other, the local mandals, and anyone not yet asked).
+ * The reference guessed it from the mandal, having no travel column; here it
+ * is the mode each person gave, through `travelOf`.
+ */
+export const TRAVEL_GROUPS = {
+  rail: { label: "Rail", long: "By rail" },
+  flight: { label: "Flight", long: "By flight" },
+  road: { label: "Road / local", long: "By road or local" },
+} as const
+export type TravelGroup = keyof typeof TRAVEL_GROUPS
+
+export const travelGroupOf = (mode: TravelMode): TravelGroup =>
+  mode === "train" ? "rail" : mode === "flight" ? "flight" : "road"
+
+/* ------------------------------------------------------------------ */
 /* Age groups                                                          */
 /* ------------------------------------------------------------------ */
 
+/** The reference's bands as of 15 Dec 2026 (they were 31–50 / 51–65 / 65+ on 11 Dec). */
 export const AGE_GROUPS = [
   { key: "kids", label: "Kids", range: "0–12", max: 12 },
   { key: "teens", label: "Teens", range: "13–18", max: 18 },
   { key: "youth", label: "Youth", range: "19–30", max: 30 },
-  { key: "adults", label: "Adults", range: "31–50", max: 50 },
-  { key: "seniors", label: "Seniors", range: "51–65", max: 65 },
-  { key: "elders", label: "Elders", range: "65+", max: Infinity },
+  { key: "youthsr", label: "Youth Sr.", range: "31–40", max: 40 },
+  { key: "seniors", label: "Seniors", range: "41–55", max: 55 },
+  { key: "elders", label: "Elders", range: "56+", max: Infinity },
 ] as const
 export type AgeGroup = (typeof AGE_GROUPS)[number]["key"]
 
@@ -173,6 +212,8 @@ export type AppState = {
   type: string
   /** "yes" / "no". */
   accommodation: string
+  /** A `TravelGroup`, or empty. */
+  travel: string
   arrival: string
   departure: string
   search: string
@@ -187,6 +228,7 @@ const isOneOf = <T extends string>(
 export function readState(params: URLSearchParams): AppState {
   const view = params.get("view")
   const segment = params.get("seg")
+  const travel = params.get("travel")
   return {
     view: isOneOf(VIEWS, view) ? view : "overview",
     segment: isOneOf(Object.keys(SEGMENTS) as Segment[], segment)
@@ -197,6 +239,7 @@ export function readState(params: URLSearchParams): AppState {
     gender: params.get("gender") ?? "",
     type: params.get("type") ?? "",
     accommodation: params.get("accom") ?? "",
+    travel: travel && travel in TRAVEL_GROUPS ? travel : "",
     arrival: params.get("arr") ?? "",
     departure: params.get("dep") ?? "",
     search: params.get("q") ?? "",
@@ -215,6 +258,7 @@ export function writeState(state: AppState) {
   put("gender", state.gender)
   put("type", state.type)
   put("accom", state.accommodation)
+  put("travel", state.travel)
   put("arr", state.arrival)
   put("dep", state.departure)
   put("q", state.search)
@@ -228,6 +272,7 @@ export const EMPTY_FILTERS: Omit<AppState, "view"> = {
   gender: "",
   type: "",
   accommodation: "",
+  travel: "",
   arrival: "",
   departure: "",
   search: "",
@@ -245,6 +290,7 @@ export function applyState(rows: Row[], state: AppState) {
       (!state.type || r.type === state.type) &&
       (!state.accommodation ||
         r.accommodation === (state.accommodation === "yes")) &&
+      (!state.travel || r.travel === state.travel) &&
       (!state.arrival || r.arrival.key === state.arrival) &&
       (!state.departure || r.departure.key === state.departure) &&
       (!search || r.haystack.includes(search))
@@ -270,6 +316,8 @@ export function describeState(state: AppState, rows: Row[]) {
         ? "Accommodation: required"
         : "Self-arranged"
     )
+  if (state.travel && state.travel in TRAVEL_GROUPS)
+    parts.push(TRAVEL_GROUPS[state.travel as TravelGroup].long)
   if (state.arrival)
     parts.push(`Arriving: ${windowLabel(state.arrival, (r) => r.arrival)}`)
   if (state.departure)
@@ -315,11 +363,24 @@ export function byMandal(rows: Row[]): MandalSummary[] {
     .sort((a, b) => b.people - a.people || a.mandal.localeCompare(b.mandal))
 }
 
-/** Arrival or leaving windows in the order of the clock, with how many people. */
-export function byWindow(rows: Row[], pick: (r: Row) => Window) {
+/**
+ * The days each list of windows covers, as the reference has them since
+ * 15 Dec 2026: arrivals 28 – 31 Jan, leaving 31 Jan – 2 Feb. Anyone outside
+ * still counts everywhere else; they just have no bar here.
+ */
+export const ARRIVAL_RANGE = { from: "2027-01-28", to: "2027-01-31" }
+export const DEPARTURE_RANGE = { from: "2027-01-31", to: "2027-02-02" }
+
+/** Arrival or leaving windows within `range`, in the order of the clock, with how many people. */
+export function byWindow(
+  rows: Row[],
+  pick: (r: Row) => Window,
+  range: { from: string; to: string }
+) {
   const map = new Map<string, { window: Window; count: number }>()
   for (const r of rows) {
     const w = pick(r)
+    if (!w.date || w.date < range.from || w.date > range.to) continue
     const entry = map.get(w.key) ?? { window: w, count: 0 }
     entry.count++
     map.set(w.key, entry)
@@ -346,14 +407,17 @@ export function toCsv(rows: Row[]) {
     "Type",
     "Family name",
     "Relation",
+    "Primary contact",
     "Arriving",
     "Leaving",
+    "Travel",
     "Accommodation",
     "Early seva",
     "Youth Convention",
     "Pickup",
     "Drop",
     "Assistance",
+    "Registered on",
   ]
   const yes = (v: boolean | null) => (v == null ? "" : v ? "Yes" : "No")
   const lines = rows.map((r) => [
@@ -367,14 +431,17 @@ export function toCsv(rows: Row[]) {
     r.type === "family" ? "Family" : "Individual",
     r.family,
     r.relation,
+    r.contact,
     r.arrival.label,
     r.departure.label,
+    TRAVEL_GROUPS[r.travel].label,
     yes(r.accommodation),
     yes(r.seva),
     yes(r.youth),
     yes(r.pickup),
     yes(r.drop),
     yes(r.assistance),
+    r.registeredOn,
   ])
   const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`
   return "﻿" + [header, ...lines].map((l) => l.map(cell).join(",")).join("\r\n")

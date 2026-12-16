@@ -41,12 +41,16 @@ export function SubjectIcon({
 /** A soft badge with the subject's icon: "🛏 Accommodation". */
 export function SubjectBadge({
   subject,
+  icon,
   children,
 }: {
   subject: Subject
+  /** Another icon in the subject's colour: a train or a plane is transport too. */
+  icon?: RemixiconComponentType
   children: React.ReactNode
 }) {
-  const { icon: Icon, badge } = SUBJECTS[subject]
+  const { badge } = SUBJECTS[subject]
+  const Icon = icon ?? SUBJECTS[subject].icon
   return (
     <span
       className={cn(

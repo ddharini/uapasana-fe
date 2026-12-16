@@ -3,6 +3,7 @@ import {
   RiBuilding2Line,
   RiCake2Line,
   RiCalendarLine,
+  RiCarLine,
   RiCloseLine,
   RiContactsBook2Line,
   RiDownload2Line,
@@ -14,9 +15,11 @@ import {
   RiLogoutBoxRLine,
   RiMoonLine,
   RiPieChart2Line,
+  RiPlaneLine,
   RiSearchLine,
   RiSunCloudyLine,
   RiSunLine,
+  RiTrainLine,
   RiTruckLine,
   type RemixiconComponentType,
 } from "@remixicon/react"
@@ -41,6 +44,8 @@ import { NativeSelect } from "@/components/ui/select"
 import { EVENT, formatEventRange } from "@/config/event"
 import {
   AGE_GROUPS,
+  ARRIVAL_RANGE,
+  DEPARTURE_RANGE,
   EMPTY_FILTERS,
   SEGMENTS,
   ageGroupOf,
@@ -49,12 +54,14 @@ import {
   byWindow,
   describeState,
   readState,
+  TRAVEL_GROUPS,
   toCsv,
   toRows,
   writeState,
   type AppState,
   type Row,
   type Segment,
+  type TravelGroup,
   type View,
   type Window,
 } from "@/features/report-app/data"
@@ -111,7 +118,7 @@ const VIEWS: {
     short: "Logistics",
     title: "Logistics",
     description:
-      "When devotees arrive and leave, by day and time of day. Tap one to see who.",
+      "How devotees travel, and when they arrive and leave. Tap one to see who.",
     icon: RiTruckLine,
   },
   {
@@ -313,6 +320,36 @@ export function ReportApp() {
                 </button>
               )
             })}
+            {(["rail", "flight"] as const).map((group) => {
+              const picked = state.travel === group
+              const Icon = TRAVEL_ICONS[group]
+              return (
+                <button
+                  key={group}
+                  type="button"
+                  aria-pressed={picked}
+                  onClick={() => toggle("travel", group)}
+                  className={cn(
+                    "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card pr-3 pl-2.5 text-xs whitespace-nowrap transition-colors hover:bg-muted/60 sm:h-7",
+                    picked &&
+                      "border-primary bg-primary/5 font-medium text-primary hover:bg-primary/5"
+                  )}
+                >
+                  {picked ? (
+                    <PickedMark />
+                  ) : (
+                    <Icon
+                      aria-hidden
+                      className={cn(
+                        "size-4 sm:size-3.5",
+                        SUBJECTS.transport.text
+                      )}
+                    />
+                  )}
+                  {TRAVEL_GROUPS[group].long}
+                </button>
+              )
+            })}
           </div>
           {filtered.length > 0 && (
             // Green, the colour of a pick: amber means transport here.
@@ -385,19 +422,26 @@ export function ReportApp() {
 
             {view === "logistics" && (
               <div className="grid gap-5 sm:gap-6 lg:grid-cols-2">
+                <TravelModes
+                  rows={rows}
+                  selected={state.travel}
+                  onPick={(group) => toggle("travel", group)}
+                />
                 <WindowBars
                   title="Arriving"
                   icon={RiLoginBoxLine}
-                  description="People arriving in each part of each day."
-                  windows={byWindow(rows, (r) => r.arrival)}
+                  description="People arriving in each part of each day, 28 – 31 Jan."
+                  empty="Nobody arriving 28 Jan morning – 31 Jan evening in this view."
+                  windows={byWindow(rows, (r) => r.arrival, ARRIVAL_RANGE)}
                   selected={state.arrival}
                   onPick={(key) => toggle("arrival", key)}
                 />
                 <WindowBars
                   title="Leaving"
                   icon={RiLogoutBoxRLine}
-                  description="People leaving in each part of each day."
-                  windows={byWindow(rows, (r) => r.departure)}
+                  description="People leaving in each part of each day, 31 Jan – 2 Feb."
+                  empty="Nobody leaving 31 Jan morning – 2 Feb evening in this view."
+                  windows={byWindow(rows, (r) => r.departure, DEPARTURE_RANGE)}
                   selected={state.departure}
                   onPick={(key) => toggle("departure", key)}
                 />
@@ -1038,6 +1082,89 @@ function Distribution({
   )
 }
 
+/** Rail, flight, road: all transport's amber, told apart by the icon. */
+const TRAVEL_ICONS: Record<TravelGroup, RemixiconComponentType> = {
+  rail: RiTrainLine,
+  flight: RiPlaneLine,
+  road: RiCarLine,
+}
+
+/** Every devotee card says how they come: "🚆 Rail". */
+function TravelBadge({ group }: { group: TravelGroup }) {
+  return (
+    <SubjectBadge subject="transport" icon={TRAVEL_ICONS[group]}>
+      {TRAVEL_GROUPS[group].label}
+    </SubjectBadge>
+  )
+}
+
+/** Rail, flight and road as three tappable counts, as the reference has them. */
+function TravelModes({
+  rows,
+  selected,
+  onPick,
+}: {
+  rows: Row[]
+  selected: string
+  onPick: (group: TravelGroup) => void
+}) {
+  const groups = Object.keys(TRAVEL_GROUPS) as TravelGroup[]
+  return (
+    <SubjectCard
+      subject="transport"
+      title="How they travel"
+      description="The way each devotee said they come. Tap one to filter."
+      className="lg:col-span-2"
+    >
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        {groups.map((group) => {
+          const picked = selected === group
+          const Icon = TRAVEL_ICONS[group]
+          const value = rows.filter((r) => r.travel === group).length
+          return (
+            <button
+              key={group}
+              type="button"
+              aria-pressed={picked}
+              onClick={() => onPick(group)}
+              className={cn(
+                "flex min-w-0 flex-col gap-1 rounded-lg border border-border p-3 text-left transition-colors hover:bg-muted/60",
+                picked &&
+                  "bg-primary/10 ring-1 ring-primary hover:bg-primary/10"
+              )}
+            >
+              <span className="flex items-center gap-1.5 text-xs/relaxed">
+                {picked ? (
+                  <PickedMark />
+                ) : (
+                  <Icon
+                    aria-hidden
+                    className={cn("size-4 shrink-0", SUBJECTS.transport.text)}
+                  />
+                )}
+                <span
+                  className={cn(
+                    "truncate",
+                    picked && "font-medium text-primary"
+                  )}
+                >
+                  {TRAVEL_GROUPS[group].label}
+                </span>
+              </span>
+              <span className="font-heading text-xl font-semibold tabular-nums">
+                {number.format(value)}
+              </span>
+              <span className={cn("text-2xs", SUBJECTS.transport.text)}>
+                {percent(value, rows.length)} of these
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    </SubjectCard>
+  )
+}
+
 /** Morning, afternoon, evening as a picture: found before the words are read. */
 function SlotIcon({ label }: { label: string }) {
   const Icon = label.endsWith("Morning")
@@ -1056,6 +1183,7 @@ function WindowBars({
   title,
   icon,
   description,
+  empty,
   windows,
   selected,
   onPick,
@@ -1063,6 +1191,8 @@ function WindowBars({
   title: string
   icon: RemixiconComponentType
   description: string
+  /** Said when no window in the range has anyone. */
+  empty: string
   windows: { window: Window; count: number }[]
   selected: string
   onPick: (key: string) => void
@@ -1076,7 +1206,7 @@ function WindowBars({
       description={`${description} Tap one to see who.`}
     >
       {windows.length === 0 ? (
-        <Nobody />
+        <p className="text-xs/relaxed text-muted-foreground">{empty}</p>
       ) : (
         <ul className="flex flex-col gap-1">
           {windows.map(({ window, count }) => (
@@ -1305,31 +1435,26 @@ function Directory({
                     {r.departure.label}
                   </span>
                 </span>
-                {(r.youth ||
-                  r.accommodation ||
-                  r.seva ||
-                  r.pickup ||
-                  r.assistance) && (
-                  <span className="flex flex-wrap gap-1">
-                    {r.youth && (
-                      <SubjectBadge subject="youth">
-                        Youth Convention
-                      </SubjectBadge>
-                    )}
-                    {r.accommodation && (
-                      <SubjectBadge subject="beds">Needs a bed</SubjectBadge>
-                    )}
-                    {r.seva && (
-                      <SubjectBadge subject="seva">Early seva</SubjectBadge>
-                    )}
-                    {r.pickup && (
-                      <SubjectBadge subject="transport">Pickup</SubjectBadge>
-                    )}
-                    {r.assistance && (
-                      <SubjectBadge subject="assist">Assistance</SubjectBadge>
-                    )}
-                  </span>
-                )}
+                <span className="flex flex-wrap gap-1">
+                  {r.youth && (
+                    <SubjectBadge subject="youth">
+                      Youth Convention
+                    </SubjectBadge>
+                  )}
+                  {r.accommodation && (
+                    <SubjectBadge subject="beds">Needs a bed</SubjectBadge>
+                  )}
+                  {r.seva && (
+                    <SubjectBadge subject="seva">Early seva</SubjectBadge>
+                  )}
+                  {r.pickup && (
+                    <SubjectBadge subject="transport">Pickup</SubjectBadge>
+                  )}
+                  {r.assistance && (
+                    <SubjectBadge subject="assist">Assistance</SubjectBadge>
+                  )}
+                  <TravelBadge group={r.travel} />
+                </span>
               </button>
             </li>
           ))}
