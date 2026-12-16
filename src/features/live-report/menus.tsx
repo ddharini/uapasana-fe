@@ -1,8 +1,10 @@
 import {
+  RiAddLine,
   RiCheckLine,
   RiSearchLine,
   RiSortAsc,
   RiSortDesc,
+  RiSubtractLine,
 } from "@remixicon/react"
 import { cn } from "cn"
 import * as React from "react"
@@ -25,7 +27,9 @@ const VALUES_SHOWN = 200
 
 /**
  * Excel's AutoFilter dropdown, for one column: sort the sheet by it, or tick
- * which of its values to show. Nothing applies until "Apply", as in Excel.
+ * which of its values to show. Ticks apply on "Apply", as in Excel. The width
+ * changes at once: the same as dragging the column's edge, for a finger that
+ * cannot catch it, a keyboard or a screen reader.
  */
 export function ColumnMenu({
   col,
@@ -35,6 +39,9 @@ export function ColumnMenu({
   sort,
   onSort,
   onFilter,
+  onStep,
+  onFit,
+  onResetWidth,
   onClose,
 }: {
   col: number
@@ -48,6 +55,11 @@ export function ColumnMenu({
   onSort: (sort: Sort | null) => void
   /** undefined clears the column's filter. */
   onFilter: (allowed: Set<string> | undefined) => void
+  /** Wider (1) or narrower (-1) by one step. */
+  onStep: (by: 1 | -1) => void
+  onFit: () => void
+  /** Set when the reader has changed this column's width. */
+  onResetWidth?: () => void
   onClose: () => void
 }) {
   const [query, setQuery] = React.useState("")
@@ -95,7 +107,7 @@ export function ColumnMenu({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
-        <DialogHeader title={name} description="Sort the sheet by this column, or choose which rows to show." />
+        <DialogHeader title={name} description="Sort by this column, change its width, or choose which rows to show." />
         <DialogBody className="gap-3">
           <div className="grid grid-cols-2 gap-2">
             <Button
@@ -120,6 +132,31 @@ export function ColumnMenu({
               Tap the sort again to put the rows back in the report&apos;s order.
             </p>
           )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs/relaxed font-medium">Width</span>
+            <Button variant="outline" size="icon-lg" onClick={() => onStep(-1)} aria-label="Narrower">
+              <RiSubtractLine />
+            </Button>
+            <Button variant="outline" size="icon-lg" onClick={() => onStep(1)} aria-label="Wider">
+              <RiAddLine />
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={() => {
+                onFit()
+                onClose()
+              }}
+            >
+              Fit to text
+            </Button>
+            {onResetWidth && (
+              <Button variant="ghost" size="lg" onClick={onResetWidth}>
+                Reset
+              </Button>
+            )}
+          </div>
 
           <div className="relative">
             <RiSearchLine className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground sm:left-2.5 sm:size-3.5" />

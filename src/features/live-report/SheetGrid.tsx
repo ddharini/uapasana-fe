@@ -4,8 +4,11 @@ import * as React from "react"
 
 import {
   cellText,
+  clampColumn,
+  columnAt100,
   columnLetter,
   columnPx,
+  frozenShift,
   gutterPx,
   rowPx,
   type CellPos,
@@ -26,6 +29,8 @@ import {
  * The panes are CSS `position: sticky` inside one scrolling box: the letters
  * and frozen rows stick to the top, the row numbers and frozen columns to the
  * left. Every cell is opaque, so a pane never shows what scrolls under it.
+ * The row numbers sit above frozen columns, which may slide under them
+ * (`frozenShift`), and the top panes above both.
  */
 
 /** Rows drawn beyond the ones in view, so a fast flick does not show a blank. */
@@ -46,6 +51,9 @@ export function SheetGrid({
   sort,
   filtering,
   onColumnMenu,
+  columns,
+  onResize,
+  onFit,
   reveal,
 }: {
   sheet: ReportSheet
@@ -63,18 +71,31 @@ export function SheetGrid({
   /** Some rows are hidden: row numbers turn the accent colour, as in Excel. */
   filtering: boolean
   onColumnMenu: (col: number) => void
+  /** Each column's width, px at 100 %. */
+  columns: readonly number[]
+  /** A column's edge was dragged to this width (px at 100 %). */
+  onResize: (col: number, px: number) => void
+  /** A column's edge was double-clicked: fit it to its text. */
+  onFit: (col: number) => void
   /** Scroll so this cell is in view; `n` changes to ask again for the same cell. */
   reveal: RevealRequest | null
 }) {
   const scroller = React.useRef<HTMLDivElement>(null)
-  const [view, setView] = React.useState({ top: 0, height: 800 })
+  const [view, setView] = React.useState({ top: 0, height: 800, width: 800 })
 
   const rowH = rowPx(zoom)
   const gutter = gutterPx(zoom)
   const fontSize = Math.round(12 * zoom * 10) / 10
+  /** The column whose edge is being dragged; its width is saved on release. */
+  const [drag, setDrag] = React.useState<{
+    col: number
+    startX: number
+    from: number
+    px: number
+  } | null>(null)
   const widths = React.useMemo(
-    () => sheet.widths.map((w) => columnPx(w, zoom)),
-    [sheet.widths, zoom]
+    () => columns.map((px, col) => columnPx(drag?.col === col ? drag.px : px, zoom)),
+    [columns, drag, zoom]
   )
   /** Each column's left edge, from the scroller's left. */
   const lefts = React.useMemo(() => {
@@ -88,7 +109,10 @@ export function SheetGrid({
   }, [widths, gutter])
   const totalW = gutter + widths.reduce((a, b) => a + b, 0)
   const cols = Math.min(frozenCols, widths.length)
-  const frozenW = cols > 0 ? lefts[cols - 1]! + widths[cols - 1]! : gutter
+  const shift = frozenShift(widths, cols, gutter, view.width)
+  /** The frozen pane's right edge once the sheet is scrolled sideways. */
+  const frozenW = (cols > 0 ? lefts[cols - 1]! + widths[cols - 1]! : gutter) - shift
+  const stick = (col: number) => (col < cols ? lefts[col]! - shift : undefined)
   const topH = rowH * (1 + frozenRows)
 
   // What is in view, read on scroll and on resize. One read per frame at most.
@@ -98,7 +122,7 @@ export function SheetGrid({
     let frame = 0
     const read = () => {
       frame = 0
-      setView({ top: box.scrollTop, height: box.clientHeight })
+      setView({ top: box.scrollTop, height: box.clientHeight, width: box.clientWidth })
     }
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(read)
@@ -114,10 +138,11 @@ export function SheetGrid({
     }
   }, [])
 
-  // A new sheet starts at its top-left corner, as Excel opens one.
+  // A new sheet starts at its top-left corner, as Excel opens one. By name: the
+  // five-minute refresh brings the same sheet anew, and must not lose the place.
   React.useEffect(() => {
     scroller.current?.scrollTo({ top: 0, left: 0 })
-  }, [sheet])
+  }, [sheet.name])
 
   const revealCell = React.useCallback(
     (pos: CellPos) => {
@@ -138,9 +163,13 @@ export function SheetGrid({
         if (x < box.scrollLeft + frozenW) box.scrollLeft = x - frozenW
         else if (x + w > box.scrollLeft + box.clientWidth)
           box.scrollLeft = x + w - box.clientWidth
+      } else {
+        // A frozen column that slid under the row numbers: scroll back to it.
+        const x = (lefts[pos.col] ?? 0) - gutter
+        if (x < shift) box.scrollLeft = Math.min(box.scrollLeft, x)
       }
     },
-    [rows, frozenRows, topH, rowH, cols, lefts, widths, frozenW]
+    [rows, frozenRows, topH, rowH, cols, lefts, widths, frozenW, shift, gutter]
   )
 
   React.useEffect(() => {
@@ -187,9 +216,9 @@ export function SheetGrid({
         <div
           role="rowheader"
           className={cn(
-            "sticky left-0 z-10 flex shrink-0 items-center justify-end border-r border-b border-border pr-1.5 tabular-nums",
+            "sticky left-0 z-20 flex shrink-0 items-center justify-end border-r border-b border-border pr-1.5 tabular-nums",
             isSelectedRow
-              ? "bg-primary/15 font-medium text-primary"
+              ? "bg-sheet-pick font-medium text-primary"
               : cn("bg-muted", filtering ? "text-primary" : "text-muted-foreground")
           )}
           style={{ width: gutter, fontSize: fontSize * 0.9 }}
@@ -212,7 +241,7 @@ export function SheetGrid({
               row={row}
               col={col}
               width={width}
-              left={col < cols ? lefts[col] : undefined}
+              left={stick(col)}
               edge={col === cols - 1}
               selected={isSelectedRow && selected?.col === col}
               matched={matches.has(`${index}:${col}`)}
@@ -233,14 +262,14 @@ export function SheetGrid({
       aria-readonly="true"
       aria-rowcount={sheet.rows.length}
       onKeyDown={onKeyDown}
-      className="relative min-h-0 flex-1 touch-manipulation overflow-auto overscroll-contain bg-background outline-none select-none"
+      className="relative isolate min-h-0 flex-1 touch-manipulation overflow-auto overscroll-contain bg-background outline-none select-none"
       style={{ fontSize }}
     >
       <div style={{ width: totalW }}>
         {/* The panes along the top: column letters, then the frozen rows. */}
         <div
           className={cn(
-            "sticky top-0 z-20",
+            "sticky top-0 z-30",
             // The line under frozen rows, as Excel draws it.
             frozenRows > 0 && "border-b-2 border-muted-foreground/30"
           )}
@@ -249,42 +278,73 @@ export function SheetGrid({
           <div className="flex" style={{ height: rowH, width: totalW }}>
             <div
               aria-hidden
-              className="sticky left-0 z-10 shrink-0 border-r border-b border-border bg-muted"
+              className="sticky left-0 z-20 shrink-0 border-r border-b border-border bg-muted"
               style={{ width: gutter }}
             />
             {widths.map((width, col) => (
-              <button
+              <div
                 key={col}
-                type="button"
                 role="columnheader"
-                onClick={() => onColumnMenu(col)}
-                aria-label={`Column ${columnLetter(col)}: sort and filter`}
                 className={cn(
-                  "flex shrink-0 items-center justify-center gap-0.5 border-r border-b border-border",
+                  "relative shrink-0 border-r border-b border-border",
                   col < cols && "sticky z-10",
                   selected?.col === col
-                    ? "bg-primary/15 font-medium text-primary"
+                    ? "bg-sheet-pick font-medium text-primary"
                     : cn(
                         "bg-muted hover:bg-accent",
                         filteredCols.has(col) ? "text-primary" : "text-muted-foreground"
                       )
                 )}
-                style={{ width, left: col < cols ? lefts[col] : undefined, fontSize: fontSize * 0.9 }}
+                style={{ width, left: stick(col), fontSize: fontSize * 0.9 }}
               >
-                {columnLetter(col)}
-                {sort?.col === col ? (
-                  sort.dir === "asc" ? (
-                    <RiArrowUpLine className="size-3 text-primary" />
+                <button
+                  type="button"
+                  onClick={() => onColumnMenu(col)}
+                  aria-label={`Column ${columnLetter(col)}: sort, filter and width`}
+                  className="flex size-full items-center justify-center gap-0.5 overflow-hidden"
+                >
+                  {columnLetter(col)}
+                  {sort?.col === col ? (
+                    sort.dir === "asc" ? (
+                      <RiArrowUpLine className="size-3 text-primary" />
+                    ) : (
+                      <RiArrowDownLine className="size-3 text-primary" />
+                    )
+                  ) : null}
+                  {filteredCols.has(col) ? (
+                    <RiFilter3Line className="size-3" />
                   ) : (
-                    <RiArrowDownLine className="size-3 text-primary" />
-                  )
-                ) : null}
-                {filteredCols.has(col) ? (
-                  <RiFilter3Line className="size-3" />
-                ) : (
-                  <RiArrowDownSLine className="size-3 opacity-50" />
-                )}
-              </button>
+                    <RiArrowDownSLine className="size-3 opacity-50" />
+                  )}
+                </button>
+                {/* The edge to drag, wider for a finger. Pointer only: the
+                    column menu has the same for keyboards and screen readers. */}
+                <div
+                  aria-hidden
+                  title="Drag to resize, double-click to fit"
+                  onPointerDown={(event) => {
+                    if (event.button !== 0) return
+                    event.currentTarget.setPointerCapture(event.pointerId)
+                    const px = columns[col]!
+                    setDrag({ col, startX: event.clientX, from: width, px })
+                  }}
+                  onPointerMove={(event) => {
+                    if (drag?.col !== col) return
+                    const drawn = drag.from + event.clientX - drag.startX
+                    setDrag({ ...drag, px: clampColumn(columnAt100(drawn, zoom)) })
+                  }}
+                  onPointerUp={() => {
+                    if (drag?.col === col && drag.px !== columns[col]) onResize(col, drag.px)
+                    setDrag(null)
+                  }}
+                  onPointerCancel={() => setDrag(null)}
+                  onDoubleClick={() => onFit(col)}
+                  className={cn(
+                    "absolute inset-y-0 right-0 w-2 cursor-col-resize touch-none border-r-2 border-transparent hover:border-primary pointer-coarse:w-4",
+                    drag?.col === col && "border-primary"
+                  )}
+                />
+              </div>
             ))}
           </div>
           {Array.from({ length: frozenRows }, (_, i) => drawRow(i))}
@@ -312,7 +372,7 @@ const BOLD = new Set<SheetRow["kind"]>(["title", "band", "header", "total"])
 
 /** A cell's fill and weight. A Find match tints the cell instead of its own fill. */
 const cellLook = (kind: SheetRow["kind"], matched: boolean) =>
-  cn(matched ? "bg-primary/15" : KIND_BG[kind], BOLD.has(kind) && "font-semibold")
+  cn(matched ? "bg-sheet-pick" : KIND_BG[kind], BOLD.has(kind) && "font-semibold")
 
 function Cell({
   row,

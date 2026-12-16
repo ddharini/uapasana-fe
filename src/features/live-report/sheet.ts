@@ -241,8 +241,73 @@ export function findCells(
 /** The zoom steps, as Excel's status bar offers them. */
 export const ZOOMS = [0.75, 0.9, 1, 1.15, 1.3] as const
 
-/** Excel's width unit is about one digit of its default font: 7 px, plus padding. */
-export const columnPx = (width: number, zoom: number) => Math.round((width * 7 + 6) * zoom)
+/** One character of the grid's font (Geist Mono, 0.6 em) at 12 px, the size at 100 %. */
+const CHAR_PX = 7.2
+/** A cell's padding, its gridline and a pixel to spare: the part zoom does not scale. */
+const CELL_PAD = 14
+
+/** Narrowest and widest a reader can make a column, in px at 100 %. */
+export const MIN_COLUMN = 36
+export const MAX_COLUMN = 600
+export const clampColumn = (px: number) =>
+  Math.round(Math.min(MAX_COLUMN, Math.max(MIN_COLUMN, px)))
+
+const textPx = (chars: number) => Math.ceil(chars * CHAR_PX) + CELL_PAD
+
+/** The column headings: the first heading row's cells, as text. */
+export const headings = (sheet: ReportSheet) =>
+  (sheet.rows.find((row) => row.kind === "header")?.cells ?? []).map(cellText)
+
+/**
+ * A sheet's starting widths, px at 100 %: the file's own, counted in this
+ * font's characters, and never narrower than the column's heading.
+ */
+export function defaultColumns(sheet: ReportSheet): number[] {
+  const names = headings(sheet)
+  return sheet.widths.map((width, col) => textPx(Math.max(width, names[col]?.length ?? 0)))
+}
+
+/**
+ * Wide enough for the longest text in the column (Excel's double-click on the
+ * edge), px at 100 %. Titles and bands run across columns, so they don't count.
+ */
+export function fitColumn(sheet: ReportSheet, col: number): number {
+  let longest = 0
+  for (const row of sheet.rows) {
+    if (row.span || row.kind === "title" || row.kind === "note") continue
+    longest = Math.max(longest, cellText(row.cells[col]).length)
+  }
+  return clampColumn(textPx(longest))
+}
+
+/** A width at 100 % as drawn at `zoom`, and back: only the text part scales. */
+export const columnPx = (px: number, zoom: number) =>
+  Math.ceil((px - CELL_PAD) * zoom) + CELL_PAD
+export const columnAt100 = (drawn: number, zoom: number) => (drawn - CELL_PAD) / zoom + CELL_PAD
+
+/**
+ * How far frozen columns may scroll away before they stick, so they never
+ * fill the screen and leave the rest out of reach. The pane keeps as many whole
+ * columns as fit in two thirds of the view, counting back from the last one:
+ * on a phone, "Keep names in view" lets Sr and the two numbers go and holds
+ * Full name. A single column wider than the view still leaves 80 px beside it.
+ */
+export function frozenShift(
+  widths: readonly number[],
+  cols: number,
+  gutter: number,
+  viewWidth: number
+): number {
+  if (cols === 0) return 0
+  const total = widths.slice(0, cols).reduce((a, b) => a + b, gutter)
+  let pane = total
+  let shift = 0
+  for (let col = 0; col < cols - 1 && pane > (viewWidth * 2) / 3; col++) {
+    pane -= widths[col]!
+    shift += widths[col]!
+  }
+  return Math.max(shift, total - Math.max(gutter, viewWidth - 80))
+}
 
 /** Row height in px: Excel's 20, a little taller for a finger. */
 export const rowPx = (zoom: number) => Math.round(26 * zoom)

@@ -44,9 +44,13 @@ import {
   ZOOMS,
   cellRef,
   cellText,
+  clampColumn,
   columnValues,
   dataRowCount,
+  defaultColumns,
   findCells,
+  fitColumn,
+  headings,
   isMobile,
   sheetDataRows,
   visibleRows,
@@ -79,14 +83,27 @@ const EMPTY_VIEW: SheetView = { filters: {}, sort: null }
 /** Frozen rows past this leave too little to scroll on a phone. */
 const MAX_FROZEN_ROWS = 6
 const ZOOM_KEY = "live-report-zoom"
+const WIDTHS_KEY = "live-report-widths"
+/** One tap on Wider or Narrower, px at 100 %: about four characters. */
+const WIDTH_STEP = 30
+
+/** The reader's own column widths, kept on this device: they open the link every day. */
+function savedWidths(): Record<string, number> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(WIDTHS_KEY) ?? "{}")
+    if (!saved || typeof saved !== "object") return {}
+    return Object.fromEntries(
+      Object.entries(saved).filter((entry): entry is [string, number] => Number.isFinite(entry[1]))
+    )
+  } catch {
+    return {}
+  }
+}
 
 const number = (n: number) => n.toLocaleString("en-IN")
 
 /** The "Full name" column, or -1. */
-function nameColumn(sheet: ReportSheet) {
-  const header = sheet.rows.find((row) => row.kind === "header")
-  return header ? header.cells.indexOf("Full name") : -1
-}
+const nameColumn = (sheet: ReportSheet) => headings(sheet).indexOf("Full name")
 
 function initialZoom(): number {
   const saved = Number(localStorage.getItem(ZOOM_KEY))
@@ -235,6 +252,30 @@ function Workbook({
     localStorage.setItem(ZOOM_KEY, String(next))
   }
 
+  // Widths by heading, not by sheet: widen Full name once and every mandal's
+  // sheet has it. The totals sheet's "Mandal" is a different column.
+  const [customWidths, setCustomWidths] = React.useState(savedWidths)
+  const names = React.useMemo(() => headings(sheet), [sheet])
+  const widthKey = (col: number) =>
+    `${nameCol >= 0 ? "people" : "totals"}/${names[col] || col}`
+  const columns = defaultColumns(sheet).map((px, col) => {
+    const own = customWidths[widthKey(col)]
+    return own === undefined ? px : clampColumn(own)
+  })
+  /** undefined puts the column back to the report's own width. */
+  const setWidth = (col: number, px: number | undefined) => {
+    const next = { ...customWidths }
+    if (px === undefined) delete next[widthKey(col)]
+    else next[widthKey(col)] = clampColumn(px)
+    setCustomWidths(next)
+    try {
+      localStorage.setItem(WIDTHS_KEY, JSON.stringify(next))
+    } catch {
+      // Storage refused (private browsing): the width lasts until the page closes.
+    }
+  }
+  const fit = (col: number) => setWidth(col, fitColumn(sheet, col))
+
   const [selected, setSelected] = React.useState<CellPos | null>(null)
   const [reveal, setReveal] = React.useState<RevealRequest | null>(null)
   const show = (pos: CellPos) => {
@@ -328,7 +369,6 @@ function Workbook({
     }
   }
 
-  const headerRow = sheet.rows.find((row) => row.kind === "header")
   const zoomAt = (ZOOMS as readonly number[]).indexOf(zoom)
   const switching = data.report !== report
 
@@ -626,6 +666,9 @@ function Workbook({
           sort={view.sort}
           filtering={filtering}
           onColumnMenu={setMenuCol}
+          columns={columns}
+          onResize={setWidth}
+          onFit={fit}
           reveal={reveal}
         />
       </div>
@@ -694,7 +737,7 @@ function Workbook({
         <ColumnMenu
           key={`${viewKey}:${menuCol}`}
           col={menuCol}
-          heading={headerRow ? cellText(headerRow.cells[menuCol]) || undefined : undefined}
+          heading={names[menuCol] || undefined}
           values={columnValues(sheet, menuCol, freeze.rows)}
           allowed={view.filters[menuCol]}
           sort={view.sort}
@@ -706,6 +749,13 @@ function Workbook({
             setSelected(null)
             setView({ filters })
           }}
+          onStep={(by) => setWidth(menuCol, columns[menuCol]! + by * WIDTH_STEP)}
+          onFit={() => fit(menuCol)}
+          onResetWidth={
+            customWidths[widthKey(menuCol)] === undefined
+              ? undefined
+              : () => setWidth(menuCol, undefined)
+          }
           onClose={() => setMenuCol(null)}
         />
       )}

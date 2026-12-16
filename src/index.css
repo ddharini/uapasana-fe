@@ -47,6 +47,11 @@
        column headings. */
     --sheet-band: #fce9c8;
     --sheet-header: #e8eef7;
+    /* The selected row number and column letter, and Find's matches. Solid,
+       never a see-through primary/15: these cells stay put while the sheet
+       scrolls under them, and it would show through. Dark mode reuses it, as
+       both variables inside change with the theme. */
+    --sheet-pick: color-mix(in oklab, var(--primary) 15%, var(--background));
 }
 
 .dark {
@@ -81,13 +86,14 @@
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(1 0 0 / 10%);
     --sidebar-ring: oklch(0.552 0.016 285.938);
-    --sheet-band: color-mix(in oklch, #fce9c8 22%, var(--background));
-    --sheet-header: color-mix(in oklch, #e8eef7 16%, var(--background));
+    --sheet-band: color-mix(in oklab, #fce9c8 22%, var(--background));
+    --sheet-header: color-mix(in oklab, #e8eef7 16%, var(--background));
 }
 
 @theme inline {
     --color-sheet-band: var(--sheet-band);
     --color-sheet-header: var(--sheet-header);
+    --color-sheet-pick: var(--sheet-pick);
     --font-mono: 'Geist Mono Variable', monospace;
     --font-heading: 'Instrument Sans Variable', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
