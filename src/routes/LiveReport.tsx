@@ -1,12 +1,15 @@
 import {
   RiArrowDownSLine,
   RiArrowUpSLine,
+  RiBarChart2Line,
   RiCheckLine,
   RiCloseLine,
   RiDownload2Line,
   RiFileCopyLine,
   RiFileExcel2Line,
   RiFilterOffLine,
+  RiFullscreenExitLine,
+  RiFullscreenLine,
   RiLayoutLeftLine,
   RiListUnordered,
   RiPhoneLine,
@@ -329,155 +332,287 @@ function Workbook({
   const zoomAt = (ZOOMS as readonly number[]).indexOf(zoom)
   const switching = data.report !== report
 
+  // Sideways on a phone the numbers wait behind a button; full screen leaves
+  // only the sheet and its tabs (and asks the browser for the whole screen,
+  // where it allows that — Android does, an iPhone does not).
+  const [statsOpen, setStatsOpen] = React.useState(false)
+  const [full, setFull] = React.useState(false)
+  const toggleFull = () => {
+    const next = !full
+    setFull(next)
+    const root = document.documentElement
+    if (next && document.fullscreenEnabled && !document.fullscreenElement) {
+      root.requestFullscreen?.().catch(() => {})
+    } else if (!next && document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {})
+    }
+  }
+  // Leaving the browser's full screen (Esc, the back gesture) brings the controls back too.
+  React.useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) setFull(false)
+    }
+    document.addEventListener("fullscreenchange", onChange)
+    return () => document.removeEventListener("fullscreenchange", onChange)
+  }, [])
+
+  const reportSwitch = (className: string) => (
+    <div
+      role="tablist"
+      aria-label="Report"
+      className={cn("grid-cols-2 gap-1 rounded-lg bg-muted p-1", className)}
+    >
+      {(Object.keys(REPORTS) as ReportId[]).map((id) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={report === id}
+          onClick={() => setParam({ r: id === "registrations" ? "" : id, s: "" })}
+          className={cn(
+            "rounded-md px-3 py-1.5 text-xs/relaxed font-medium whitespace-nowrap text-muted-foreground transition-colors short:py-0.5",
+            report === id && "bg-background text-foreground shadow-sm"
+          )}
+        >
+          {REPORTS[id]}
+        </button>
+      ))}
+    </div>
+  )
+
+  /** Row count, Clear, and zoom: the status bar, or the tab bar's end when there is no room for one. */
+  const status = (
+    <>
+      <span className="whitespace-nowrap tabular-nums">
+        {filtering ? (
+          <>
+            <span className="font-medium text-primary">{number(shownRows)}</span> of{" "}
+            {number(allRows)} rows
+          </>
+        ) : (
+          `${number(allRows)} rows`
+        )}
+      </span>
+      {(filtering || view.sort) && (
+        <Button variant="ghost" size="sm" onClick={() => setView({ filters: {}, sort: null })}>
+          <RiFilterOffLine /> Clear
+        </Button>
+      )}
+      <div className="ml-auto flex items-center gap-0.5">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          disabled={zoomAt <= 0}
+          onClick={() => setZoom(ZOOMS[zoomAt - 1]!)}
+          aria-label="Zoom out"
+        >
+          <RiSubtractLine />
+        </Button>
+        <span className="w-9 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          disabled={zoomAt >= ZOOMS.length - 1}
+          onClick={() => setZoom(ZOOMS[zoomAt + 1]!)}
+          aria-label="Zoom in"
+        >
+          <RiAddLine />
+        </Button>
+      </div>
+    </>
+  )
+
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
-      {/* Title, when it was read, and the two actions */}
-      <header className="flex flex-col gap-2 border-b border-border px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <RiFileExcel2Line className="size-4.5" />
-          </span>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <h1 className="truncate font-heading text-sm font-medium">Registration report</h1>
-            <p className="truncate text-2xs text-muted-foreground">
-              <span className="font-medium text-primary">Live</span> · as of {data.asOfText}
-            </p>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onRefresh}
-            disabled={fetching}
-            aria-label="Refresh"
-          >
-            <RiRefreshLine className={cn(fetching && "animate-spin")} />
-          </Button>
-          <a
-            href={downloadUrl(linkKey, data.report)}
-            rel="noreferrer"
-            className={buttonVariants({ variant: "outline", size: "default" })}
-          >
-            <RiDownload2Line /> Excel
-          </a>
-        </div>
+      {!full && (
+        <>
+          {/* Title, when it was read, the report, and the two actions. On a
+              phone held sideways, all on one line and the numbers behind a button. */}
+          <header className="flex flex-col gap-2 border-b border-border px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 short:gap-1 short:pt-1 short:pb-1">
+            <div className="flex items-center gap-2.5 short:gap-2">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground short:hidden">
+                <RiFileExcel2Line className="size-4.5" />
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col short:flex-row short:items-baseline short:gap-2">
+                <h1 className="truncate font-heading text-sm font-medium short:shrink-0">
+                  Registration report
+                </h1>
+                <p className="truncate text-2xs text-muted-foreground">
+                  <span className="font-medium text-primary">Live</span> · as of {data.asOfText}
+                </p>
+              </div>
+              {reportSwitch("hidden short:inline-grid")}
+              <Button
+                variant={statsOpen ? "secondary" : "ghost"}
+                size="icon"
+                className="hidden short:inline-flex"
+                onClick={() => setStatsOpen((open) => !open)}
+                aria-pressed={statsOpen}
+                aria-label="The day's numbers"
+              >
+                <RiBarChart2Line />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={onRefresh}
+                disabled={fetching}
+                aria-label="Refresh"
+              >
+                <RiRefreshLine className={cn(fetching && "animate-spin")} />
+              </Button>
+              <a
+                href={downloadUrl(linkKey, data.report)}
+                rel="noreferrer"
+                className={buttonVariants({ variant: "outline", size: "default" })}
+              >
+                <RiDownload2Line /> Excel
+              </a>
+            </div>
 
-        <div role="tablist" aria-label="Report" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 sm:inline-grid sm:w-fit">
-          {(Object.keys(REPORTS) as ReportId[]).map((id) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={report === id}
-              onClick={() => setParam({ r: id === "registrations" ? "" : id, s: "" })}
+            {reportSwitch("grid short:hidden sm:inline-grid sm:w-fit")}
+
+            {/* The day's numbers — what the WhatsApp message said, still true now */}
+            <div
               className={cn(
-                "rounded-md px-3 py-1.5 text-xs/relaxed font-medium text-muted-foreground transition-colors",
-                report === id && "bg-background text-foreground shadow-sm"
+                "-mx-3 flex gap-2 overflow-x-auto px-3 pb-0.5",
+                !statsOpen && "short:hidden"
               )}
             >
-              {REPORTS[id]}
-            </button>
-          ))}
-        </div>
-
-        {/* The day's numbers — what the WhatsApp message said, still true now */}
-        <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-0.5">
-          {data.stats.map((stat) => (
-            <div
-              key={stat.label}
-              className="flex shrink-0 items-baseline gap-1.5 rounded-md border border-border px-2 py-1"
-            >
-              <span className="text-3xs whitespace-nowrap text-muted-foreground">{stat.label}</span>
-              <span className="text-2xs font-medium whitespace-nowrap tabular-nums">{stat.value}</span>
+              {data.stats.map((stat) => (
+                <div
+                  key={stat.label}
+                  className="flex shrink-0 items-baseline gap-1.5 rounded-md border border-border px-2 py-1 short:py-0.5"
+                >
+                  <span className="text-3xs whitespace-nowrap text-muted-foreground">
+                    {stat.label}
+                  </span>
+                  <span className="text-2xs font-medium whitespace-nowrap tabular-nums">
+                    {stat.value}
+                  </span>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </header>
+          </header>
 
-      {/* Formula bar: the selected cell's address and its whole value */}
-      <div className="flex min-h-10 items-stretch border-b border-border text-xs/relaxed sm:min-h-8">
-        <div className="flex w-16 shrink-0 items-center justify-center border-r border-border font-medium tabular-nums">
-          {selected ? cellRef(selected.row, selected.col) : ""}
-        </div>
-        <div className="flex shrink-0 items-center border-r border-border px-2 text-muted-foreground italic">
-          fx
-        </div>
-        <div className="flex min-w-0 flex-1 items-center px-2 select-text">
-          <span className="line-clamp-2 break-words">
-            {selected ? selectedText : <span className="text-muted-foreground">Tap a cell to see all of it</span>}
-          </span>
-        </div>
-        {selectedText && (
-          <div className="flex shrink-0 items-center gap-0.5 pr-1">
-            {isMobile(selectedText) && (
-              <>
-                <a
-                  href={`tel:${selectedText}`}
-                  aria-label={`Call ${selectedText}`}
-                  className={buttonVariants({ variant: "ghost", size: "icon" })}
+          {/* The formula bar, then Find and Freeze; side by side when sideways. */}
+          <div className="flex flex-col border-b border-border short:flex-row">
+            <div className="flex min-h-10 min-w-0 items-stretch border-b border-border text-xs/relaxed sm:min-h-8 short:min-h-9 short:flex-1 short:border-b-0">
+              <div className="flex w-16 shrink-0 items-center justify-center border-r border-border font-medium tabular-nums short:w-12">
+                {selected ? cellRef(selected.row, selected.col) : ""}
+              </div>
+              <div className="flex shrink-0 items-center border-r border-border px-2 text-muted-foreground italic">
+                fx
+              </div>
+              <div className="flex min-w-0 flex-1 items-center px-2 select-text">
+                <span className="line-clamp-2 break-words short:line-clamp-1">
+                  {selected ? (
+                    selectedText
+                  ) : (
+                    <span className="text-muted-foreground">Tap a cell to see all of it</span>
+                  )}
+                </span>
+              </div>
+              {selectedText && (
+                <div className="flex shrink-0 items-center gap-0.5 pr-1">
+                  {isMobile(selectedText) && (
+                    <>
+                      <a
+                        href={`tel:${selectedText}`}
+                        aria-label={`Call ${selectedText}`}
+                        className={buttonVariants({ variant: "ghost", size: "icon" })}
+                      >
+                        <RiPhoneLine />
+                      </a>
+                      <a
+                        href={`https://wa.me/${selectedText.replace(/\D/g, "")}`}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        aria-label={`WhatsApp ${selectedText}`}
+                        className={buttonVariants({ variant: "ghost", size: "icon" })}
+                      >
+                        <RiWhatsappLine />
+                      </a>
+                    </>
+                  )}
+                  <Button variant="ghost" size="icon" onClick={copy} aria-label="Copy the cell">
+                    {copied ? <RiCheckLine className="text-primary" /> : <RiFileCopyLine />}
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 px-2 py-1.5 short:w-2/5 short:shrink-0 short:border-l short:border-border short:py-1">
+              <div className="relative min-w-0 flex-1 sm:max-w-xs short:max-w-none">
+                <RiSearchLine className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground sm:left-2.5 sm:size-3.5" />
+                <Input
+                  ref={findBox}
+                  type="search"
+                  value={find}
+                  onChange={(event) => onFind(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") step(event.shiftKey ? -1 : 1)
+                  }}
+                  placeholder="Find a name, number, mandal…"
+                  aria-label="Find in this sheet"
+                  className="pr-16 pl-9 sm:pl-8 short:h-8"
+                />
+                {find && (
+                  <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-3xs text-muted-foreground tabular-nums">
+                    {hits.length ? `${hit + 1} of ${hits.length}` : "None"}
+                  </span>
+                )}
+              </div>
+              {find && (
+                <>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={() => step(-1)}
+                    disabled={!hits.length}
+                    aria-label="Previous match"
+                  >
+                    <RiArrowUpSLine />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={() => step(1)}
+                    disabled={!hits.length}
+                    aria-label="Next match"
+                  >
+                    <RiArrowDownSLine />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => onFind("")}
+                    aria-label="Close Find"
+                  >
+                    <RiCloseLine />
+                  </Button>
+                </>
+              )}
+              {!find && (
+                <Button
+                  variant="outline"
+                  onClick={() => setFreezeOpen(true)}
+                  className="ml-auto"
+                  aria-label="Freeze panes"
                 >
-                  <RiPhoneLine />
-                </a>
-                <a
-                  href={`https://wa.me/${selectedText.replace(/\D/g, "")}`}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  aria-label={`WhatsApp ${selectedText}`}
-                  className={buttonVariants({ variant: "ghost", size: "icon" })}
-                >
-                  <RiWhatsappLine />
-                </a>
-              </>
-            )}
-            <Button variant="ghost" size="icon" onClick={copy} aria-label="Copy the cell">
-              {copied ? <RiCheckLine className="text-primary" /> : <RiFileCopyLine />}
-            </Button>
+                  <RiLayoutLeftLine />
+                  <span className="short:hidden">Freeze</span>
+                </Button>
+              )}
+            </div>
           </div>
-        )}
-      </div>
+        </>
+      )}
 
-      {/* Find and Freeze */}
-      <div className="flex items-center gap-1.5 border-b border-border px-2 py-1.5">
-        <div className="relative min-w-0 flex-1 sm:max-w-xs">
-          <RiSearchLine className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground sm:left-2.5 sm:size-3.5" />
-          <Input
-            ref={findBox}
-            type="search"
-            value={find}
-            onChange={(event) => onFind(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") step(event.shiftKey ? -1 : 1)
-            }}
-            placeholder="Find a name, number, mandal…"
-            aria-label="Find in this sheet"
-            className="pr-16 pl-9 sm:pl-8"
-          />
-          {find && (
-            <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-3xs text-muted-foreground tabular-nums">
-              {hits.length ? `${hit + 1} of ${hits.length}` : "None"}
-            </span>
-          )}
-        </div>
-        {find && (
-          <>
-            <Button variant="outline" size="icon" onClick={() => step(-1)} disabled={!hits.length} aria-label="Previous match">
-              <RiArrowUpSLine />
-            </Button>
-            <Button variant="outline" size="icon" onClick={() => step(1)} disabled={!hits.length} aria-label="Next match">
-              <RiArrowDownSLine />
-            </Button>
-            <Button variant="ghost" size="icon" onClick={() => onFind("")} aria-label="Close Find">
-              <RiCloseLine />
-            </Button>
-          </>
-        )}
-        {!find && (
-          <Button variant="outline" onClick={() => setFreezeOpen(true)} className="ml-auto">
-            <RiLayoutLeftLine /> Freeze
-          </Button>
-        )}
-      </div>
-
-      <div className={cn("flex min-h-0 flex-1 flex-col", switching && "opacity-60")} onKeyDown={onGridKey}>
+      <div
+        className={cn("flex min-h-0 flex-1 flex-col", switching && "opacity-60")}
+        onKeyDown={onGridKey}
+      >
         <SheetGrid
           sheet={sheet}
           rows={rows}
@@ -495,50 +630,30 @@ function Workbook({
         />
       </div>
 
-      {/* Status bar: rows, filters, zoom */}
-      <div className="flex items-center gap-2 border-t border-border bg-muted/50 px-2 py-1 text-2xs text-muted-foreground">
-        <span className="tabular-nums">
-          {filtering ? (
-            <>
-              <span className="font-medium text-primary">{number(shownRows)}</span> of {number(allRows)} rows
-            </>
-          ) : (
-            `${number(allRows)} rows`
-          )}
-        </span>
-        {(filtering || view.sort) && (
-          <Button variant="ghost" size="sm" onClick={() => setView({ filters: {}, sort: null })}>
-            <RiFilterOffLine /> Clear
-          </Button>
-        )}
-        <div className="ml-auto flex items-center gap-0.5">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            disabled={zoomAt <= 0}
-            onClick={() => setZoom(ZOOMS[zoomAt - 1]!)}
-            aria-label="Zoom out"
-          >
-            <RiSubtractLine />
-          </Button>
-          <span className="w-9 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            disabled={zoomAt >= ZOOMS.length - 1}
-            onClick={() => setZoom(ZOOMS[zoomAt + 1]!)}
-            aria-label="Zoom in"
-          >
-            <RiAddLine />
-          </Button>
+      {/* Status bar: rows, filters, zoom. Folded into the tab bar when short or full screen. */}
+      {!full && (
+        <div className="flex items-center gap-2 border-t border-border bg-muted/50 px-2 py-1 text-2xs text-muted-foreground short:hidden">
+          {status}
         </div>
-      </div>
+      )}
 
       {/* Sheet tabs, along the bottom as in Excel */}
       <nav
         aria-label="Sheets"
-        className="flex items-stretch border-t border-border bg-muted pb-[env(safe-area-inset-bottom)]"
+        className="flex items-stretch border-t border-border bg-muted pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
       >
+        <button
+          type="button"
+          onClick={toggleFull}
+          aria-pressed={full}
+          aria-label={full ? "Show the controls" : "Sheet only, full screen"}
+          className={cn(
+            "flex shrink-0 items-center border-r border-border px-3 hover:text-foreground",
+            full ? "bg-primary/10 text-primary" : "text-muted-foreground"
+          )}
+        >
+          {full ? <RiFullscreenExitLine className="size-4" /> : <RiFullscreenLine className="size-4" />}
+        </button>
         <button
           type="button"
           onClick={() => setSheetsOpen(true)}
@@ -564,6 +679,14 @@ function Workbook({
               {s.name}
             </button>
           ))}
+        </div>
+        <div
+          className={cn(
+            "shrink-0 items-center gap-2 border-l border-border px-2 text-2xs text-muted-foreground",
+            full ? "flex" : "hidden short:flex"
+          )}
+        >
+          {status}
         </div>
       </nav>
 

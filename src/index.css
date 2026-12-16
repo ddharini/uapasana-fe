@@ -5,6 +5,9 @@
 @import "@fontsource-variable/instrument-sans";
 
 @custom-variant dark (&:is(.dark *));
+/* A short screen: a phone on its side. The live report folds its controls
+   into two slim rows there, so the sheet keeps most of the height. */
+@custom-variant short (@media (max-height: 520px));
 
 :root {
     --background: oklch(1 0 0);
