@@ -1,4 +1,4 @@
-import { RiLoader4Line } from "@remixicon/react"
+import { RiCheckboxCircleLine, RiLoader4Line } from "@remixicon/react"
 import * as React from "react"
 
 import { Button } from "@/components/ui/button"
