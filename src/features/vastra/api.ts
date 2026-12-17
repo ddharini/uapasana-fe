@@ -38,13 +38,8 @@ export type VastraSubmitResult = VastraOrder & {
   previous: boolean | null
 }
 
-export type VastraOrderInput = Pick<
-  VastraOrder,
-  "name" | "mobile" | "wants"
-> & {
-  /** From POST /otp/verify for `mobile`. Checked, not spent: family members reuse it. */
-  verificationToken: string
-}
+/** No WhatsApp code since 2026-12-17 (owner): the mobile is taken as typed. */
+export type VastraOrderInput = Pick<VastraOrder, "name" | "mobile" | "wants">
 
 const keys = { all: ["vastra"] as const }
 

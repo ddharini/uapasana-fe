@@ -1,8 +1,4 @@
-import {
-  RiCheckboxCircleLine,
-  RiLoader4Line,
-  RiWhatsappLine,
-} from "@remixicon/react"
+import { RiLoader4Line } from "@remixicon/react"
 import * as React from "react"
 
 import { Button } from "@/components/ui/button"
@@ -15,149 +11,16 @@ import {
   useSubmitVastraOrder,
   type VastraSubmitResult,
 } from "@/features/vastra/api"
-import { useSendOtp, useVerifyOtp } from "@/features/registrations/api"
-import { DevCodeNote } from "@/features/registrations/components"
 import {
   initialValues,
-  isVerified,
   toInput,
   validate,
   type VastraCarry,
   type VastraFormValues,
 } from "@/features/vastra/form"
-import { mobileError, toE164 } from "@/lib/phone"
 import { ApiError } from "@/lib/api"
 
 const PRICE = `₹${new Intl.NumberFormat("en-IN").format(VASTRA_PRICE_INR)}`
-
-/**
- * Proves the number with a 6-digit code on WhatsApp (the same /otp/* the
- * registration form uses). Once verified the number is locked; "Change
- * number" starts over. The proof carries to the next family member's form.
- */
-function VerifyNumber({
-  values,
-  onVerified,
-  onChange,
-}: {
-  values: VastraFormValues
-  onVerified: (mobile: string, token: string) => void
-  onChange: () => void
-}) {
-  const send = useSendOtp()
-  const verify = useVerifyOtp()
-  const [sentTo, setSentTo] = React.useState("")
-  const [code, setCode] = React.useState("")
-  const [devCode, setDevCode] = React.useState<string>()
-  const [wait, setWait] = React.useState(0)
-
-  React.useEffect(() => {
-    if (wait <= 0) return
-    const timer = setTimeout(() => setWait((w) => w - 1), 1000)
-    return () => clearTimeout(timer)
-  }, [wait])
-
-  if (isVerified(values)) {
-    return (
-      <p className="flex flex-wrap items-center gap-2 text-2xs/relaxed text-primary">
-        <RiCheckboxCircleLine className="size-4" />
-        Verified on WhatsApp
-        <button
-          type="button"
-          onClick={onChange}
-          className="text-muted-foreground underline hover:text-foreground"
-        >
-          Change number
-        </button>
-      </p>
-    )
-  }
-
-  if (!values.mobile || mobileError(values.mobile, values.countryCode))
-    return null
-  const mobile = toE164(values.countryCode, values.mobile)
-  const codeSent = sentTo === mobile
-
-  const requestCode = () =>
-    send.mutate(mobile, {
-      onSuccess: (result) => {
-        setSentTo(mobile)
-        setCode("")
-        setDevCode(result.devCode)
-        setWait(result.resendAfterSeconds)
-      },
-      onError: (error) => {
-        const retry = (error as ApiError).details?.retryAfterSeconds
-        if (typeof retry === "number") setWait(retry)
-      },
-    })
-
-  const check = (value: string) => {
-    if (value.length !== 6 || verify.isPending) return
-    verify.mutate(
-      { mobile, code: value },
-      { onSuccess: (result) => onVerified(mobile, result.verificationToken) }
-    )
-  }
-
-  return (
-    <div className="flex flex-col gap-2 rounded-md border border-border p-3">
-      {codeSent && (
-        <>
-          <Field
-            label="6-digit code from WhatsApp"
-            error={verify.error?.message}
-          >
-            <Input
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              autoFocus
-              value={code}
-              placeholder="123456"
-              aria-invalid={!!verify.error}
-              onChange={(e) => {
-                const value = e.target.value.replace(/\D/g, "").slice(0, 6)
-                setCode(value)
-                check(value)
-              }}
-              className="text-center tracking-[0.4em] tabular-nums"
-            />
-          </Field>
-          {devCode && <DevCodeNote code={devCode} />}
-          {verify.isPending && (
-            <p className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-              <RiLoader4Line className="size-3.5 animate-spin" /> Checking…
-            </p>
-          )}
-        </>
-      )}
-      {send.isError && (
-        <p className="text-2xs/relaxed text-destructive">
-          {send.error.message}
-        </p>
-      )}
-      <Button
-        type="button"
-        size="lg"
-        variant={codeSent ? "outline" : "default"}
-        disabled={send.isPending || wait > 0}
-        onClick={requestCode}
-      >
-        {send.isPending ? (
-          <RiLoader4Line className="animate-spin" />
-        ) : (
-          <RiWhatsappLine />
-        )}
-        {codeSent
-          ? wait > 0
-            ? `Send again in ${wait}s`
-            : "Send the code again"
-          : "Send code on WhatsApp"}
-      </Button>
-    </div>
-  )
-}
 
 /**
  * Name, mobile, yes or no. Nothing turns red while it is being filled in;
@@ -230,29 +93,13 @@ function VastraForm({
           placeholder="98765 43210"
           codeProps={{
             value: values.countryCode,
-            disabled: isVerified(values),
             onChange: (e) => set("countryCode", e.target.value),
           }}
           numberProps={{
             value: values.mobile,
-            readOnly: isVerified(values),
             onChange: (e) => set("mobile", e.target.value),
             "aria-invalid": !!errors.mobile,
           }}
-        />
-        <VerifyNumber
-          values={values}
-          onVerified={(verifiedMobile, token) =>
-            setValues((v) => ({ ...v, verifiedMobile, token }))
-          }
-          onChange={() =>
-            setValues((v) => ({
-              ...v,
-              mobile: "",
-              verifiedMobile: "",
-              token: "",
-            }))
-          }
         />
       </Field>
 
@@ -382,8 +229,6 @@ export function VastraRegister() {
               setCarry({
                 countryCode: values.countryCode,
                 mobile: values.mobile,
-                verifiedMobile: values.verifiedMobile,
-                token: values.token,
               })
               window.scrollTo({ top: 0 })
             }}
