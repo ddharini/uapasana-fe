@@ -122,6 +122,7 @@ export const MANDAL_GROUPS = [
       "Dubai",
       "France",
       "Kenya",
+      "Philippines",
     ],
   },
 ] as const

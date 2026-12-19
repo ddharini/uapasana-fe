@@ -139,6 +139,7 @@ export const GU: Record<string, string> = {
   Dubai: "દુબઈ",
   France: "ફ્રાન્સ",
   Kenya: "કેન્યા",
+  Philippines: "ફિલિપાઇન્સ",
 
   // Airport pickup, for mandals abroad.
   "Ahmedabad airport pickup": "અમદાવાદ એરપોર્ટ પિકઅપ",
