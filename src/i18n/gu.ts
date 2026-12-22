@@ -115,6 +115,7 @@ export const GU: Record<string, string> = {
   Kochi: "કોચી",
   Morbi: "મોરબી",
   Dhari: "ધારી",
+  "Dhari College": "ધારી કોલેજ",
   Bhingrad: "ભીંગરાડ",
   Manavadar: "માણાવદર",
   Rajkot: "રાજકોટ",
