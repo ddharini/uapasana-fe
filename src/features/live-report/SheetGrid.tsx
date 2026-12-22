@@ -9,6 +9,8 @@ import {
   columnLetter,
   columnPx,
   frozenShift,
+  groupEdges,
+  rowSpans,
   gutterPx,
   rowPx,
   type CellPos,
@@ -55,6 +57,8 @@ export function SheetGrid({
   onResize,
   onFit,
   reveal,
+  folded,
+  onToggleFold,
 }: {
   sheet: ReportSheet
   /** The rows below the frozen ones, as indices into `sheet.rows`, in the order shown. */
@@ -73,6 +77,9 @@ export function SheetGrid({
   onColumnMenu: (col: number) => void
   /** Each column's width, px at 100 %. */
   columns: readonly number[]
+  /** Band rows (indices into `sheet.rows`) whose data rows are folded away. */
+  folded: ReadonlySet<number>
+  onToggleFold: (row: number) => void
   /** A column's edge was dragged to this width (px at 100 %). */
   onResize: (col: number, px: number) => void
   /** A column's edge was double-clicked: fit it to its text. */
@@ -93,6 +100,10 @@ export function SheetGrid({
     from: number
     px: number
   } | null>(null)
+  // Where a date or other group starts and ends: a dark line at each side.
+  const edges = React.useMemo(() => groupEdges(sheet), [sheet])
+  // Cells merged down rows: the tall cell in its first row, blank cells below it.
+  const spans = React.useMemo(() => rowSpans(sheet), [sheet])
   const widths = React.useMemo(
     () => columns.map((px, col) => columnPx(drag?.col === col ? drag.px : px, zoom)),
     [columns, drag, zoom]
@@ -233,21 +244,32 @@ export function SheetGrid({
             selected={isSelectedRow && selected?.col === 0}
             matched={matches.has(`${index}:0`)}
             onSelect={() => onSelect({ row: index, col: 0 })}
+            fold={row.collapsible ? (folded.has(index) ? "closed" : "open") : undefined}
+            onToggleFold={row.collapsible ? () => onToggleFold(index) : undefined}
           />
         ) : (
-          widths.map((width, col) => (
+          segmentsOf(row, widths).map(({ col, span, width }) =>
+            spans.covered.get(index)?.has(col) ? (
+              <div key={col} className="shrink-0" style={{ width }} />
+            ) : (
             <Cell
               key={col}
               row={row}
               col={col}
               width={width}
+              rowSpan={spans.anchors.get(index)?.get(col) ?? 1}
+              rowH={rowH}
               left={stick(col)}
-              edge={col === cols - 1}
+              edge={col + span - 1 === cols - 1}
+              center={span > 1}
+              groupStart={edges.start.has(col)}
+              groupEnd={edges.end.has(col + span - 1)}
               selected={isSelectedRow && selected?.col === col}
               matched={matches.has(`${index}:${col}`)}
               onSelect={() => onSelect({ row: index, col })}
             />
-          ))
+            )
+          )
         )}
       </div>
     )
@@ -374,12 +396,31 @@ const BOLD = new Set<SheetRow["kind"]>(["title", "band", "header", "total"])
 const cellLook = (kind: SheetRow["kind"], matched: boolean) =>
   cn(matched ? "bg-sheet-pick" : KIND_BG[kind], BOLD.has(kind) && "font-semibold")
 
+/**
+ * A row's cells as drawn: a cell merged across columns (`merges`) is one
+ * wide cell, its text centred, and the columns it covers are not drawn again.
+ */
+function segmentsOf(row: SheetRow, widths: readonly number[]) {
+  const out: { col: number; span: number; width: number }[] = []
+  for (let col = 0; col < widths.length; ) {
+    const span = Math.max(1, Math.min(widths.length - col, row.merges?.[col]?.cols ?? 1))
+    out.push({ col, span, width: widths.slice(col, col + span).reduce((a, b) => a + b, 0) })
+    col += span
+  }
+  return out
+}
+
 function Cell({
   row,
   col,
   width,
   left,
   edge,
+  center,
+  groupStart,
+  groupEnd,
+  rowSpan,
+  rowH,
   selected,
   matched,
   onSelect,
@@ -389,8 +430,16 @@ function Cell({
   width: number
   /** Set for a frozen column: where it sticks. */
   left?: number
+  /** Rows this cell is merged down (1 for a single cell), and the height of one row. */
+  rowSpan: number
+  rowH: number
   /** The last frozen column: the line Excel draws beside the pane. */
   edge: boolean
+  /** A merged cell: its text sits in the middle of the span. */
+  center: boolean
+  /** The first and last column of a group (a date, say): drawn with a dark line. */
+  groupStart: boolean
+  groupEnd: boolean
   selected: boolean
   matched: boolean
   onSelect: () => void
@@ -404,15 +453,18 @@ function Cell({
       title={typeof value === "string" && value.length > 12 ? value : undefined}
       className={cn(
         "flex shrink-0 items-center overflow-hidden border-r border-b border-border/70 px-1.5 whitespace-nowrap",
+        center && "justify-center text-center",
+        groupStart && "border-l-2 border-l-foreground/70",
+        groupEnd && "border-r-2 border-r-foreground/70",
         cellLook(row.kind, matched),
         typeof value === "number" && "justify-end tabular-nums",
         edge && "border-r-2 border-r-muted-foreground/30",
         selected && "outline-2 -outline-offset-2 outline-primary",
         // Frozen cells stick above the ones scrolling under them; a selected
         // one only needs to sit above its neighbours for its outline to show.
-        left !== undefined ? "sticky z-10" : selected && "relative z-1"
+        left !== undefined ? "sticky z-10" : (selected || rowSpan > 1) && "relative z-1"
       )}
-      style={{ width, left }}
+      style={{ width, left, height: rowSpan > 1 ? rowSpan * rowH : undefined }}
     >
       <span className="truncate">{cellText(value)}</span>
     </div>
@@ -427,6 +479,8 @@ function SpanCell({
   selected,
   matched,
   onSelect,
+  fold,
+  onToggleFold,
 }: {
   row: SheetRow
   width: number
@@ -434,12 +488,19 @@ function SpanCell({
   selected: boolean
   matched: boolean
   onSelect: () => void
+  /** Set on a band that folds: whether its rows are shown. */
+  fold?: "open" | "closed"
+  onToggleFold?: () => void
 }) {
   return (
     <div
       role="gridcell"
       aria-selected={selected}
-      onClick={onSelect}
+      aria-expanded={fold === undefined ? undefined : fold === "open"}
+      onClick={() => {
+        onSelect()
+        onToggleFold?.()
+      }}
       className={cn(
         "flex shrink-0 items-center border-b border-border/70 whitespace-nowrap",
         cellLook(row.kind, matched),
@@ -449,6 +510,7 @@ function SpanCell({
       style={{ width }}
     >
       <span className="sticky px-1.5" style={{ left: gutter }}>
+        {fold !== undefined && <span className="mr-1.5 inline-block w-3">{fold === "open" ? "▾" : "▸"}</span>}
         {cellText(row.cells[0])}
       </span>
     </div>

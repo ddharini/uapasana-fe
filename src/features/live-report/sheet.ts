@@ -24,6 +24,13 @@ export type SheetRow = {
   cells: CellValue[]
   /** The first cell spans the whole table (titles and mandal bands). */
   span?: true
+  /**
+   * A band that folds: its data rows, down to the next band or blank row, can
+   * be hidden with the band tapped. Folding is the reader's, not the file's.
+   */
+  collapsible?: true
+  /** Cells merged across rows or columns (the server draws them in Excel). The live page shows the first cell's value only. */
+  merges?: Record<number, { rows?: number; cols?: number; edge?: true }>
 }
 
 export type ReportSheet = {
@@ -114,6 +121,48 @@ const passes = (row: SheetRow, filters: Filters) =>
     allowed.has(cellText(row.cells[Number(col)]))
   )
 
+/**
+ * The columns where a group starts and ends: a header merged across columns
+ * with `edge` marks its span, drawn with a dark line at either side on the page.
+ */
+export function groupEdges(sheet: ReportSheet): { start: Set<number>; end: Set<number> } {
+  const start = new Set<number>()
+  const end = new Set<number>()
+  for (const row of sheet.rows) {
+    for (const [key, merge] of Object.entries(row.merges ?? {})) {
+      if (!merge.edge || !merge.cols || merge.cols < 2) continue
+      const col = Number(key)
+      start.add(col)
+      end.add(col + merge.cols - 1)
+    }
+  }
+  return { start, end }
+}
+
+/**
+ * Cells merged down rows (`merges[col].rows`). The row where a merge starts
+ * draws it as one tall cell; the rows it covers draw nothing in that column,
+ * so the column's lines and fill come from the one tall cell.
+ */
+export function rowSpans(sheet: ReportSheet): { anchors: Map<number, Map<number, number>>; covered: Map<number, Set<number>> } {
+  const anchors = new Map<number, Map<number, number>>()
+  const covered = new Map<number, Set<number>>()
+  sheet.rows.forEach((row, index) => {
+    for (const [key, merge] of Object.entries(row.merges ?? {})) {
+      const rows = merge.rows ?? 1
+      if (rows < 2) continue
+      const col = Number(key)
+      if (!anchors.has(index)) anchors.set(index, new Map())
+      anchors.get(index)!.set(col, rows)
+      for (let below = index + 1; below < Math.min(sheet.rows.length, index + rows); below++) {
+        if (!covered.has(below)) covered.set(below, new Set())
+        covered.get(below)!.add(col)
+      }
+    }
+  })
+  return { anchors, covered }
+}
+
 /** Rows that stay whatever the filter: they say what the sheet is, or what it adds up to. */
 const ALWAYS_SHOWN = new Set<SheetRowKind>(["title", "note", "total"])
 
@@ -131,12 +180,15 @@ export function visibleRows(
   sheet: ReportSheet,
   from: number,
   filters: Filters,
-  sort: Sort | null
+  sort: Sort | null,
+  /** Indices of folded bands: their data rows are left out. */
+  folded: ReadonlySet<number> = new Set()
 ): number[] {
   const filtering = Object.keys(filters).length > 0
   const out: number[] = []
   let lead: number[] = []
   let run: number[] = []
+  let hidden = false
 
   const flush = () => {
     if (run.length === 0) {
@@ -152,10 +204,13 @@ export function visibleRows(
   }
 
   for (let i = from; i < sheet.rows.length; i++) {
-    if (sheet.rows[i]!.kind === "data") {
-      run.push(i)
+    const row = sheet.rows[i]!
+    if (row.kind === "data") {
+      if (!hidden) run.push(i)
     } else {
       if (run.length > 0) flush()
+      // A folded band hides the data rows under it; the next band or blank row ends the fold.
+      hidden = row.collapsible === true && folded.has(i)
       lead.push(i)
     }
   }

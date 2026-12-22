@@ -9,7 +9,7 @@ import type { ReportSheet } from "./sheet"
  * src/controllers/liveReportController.ts). No account — the key in the link
  * is what opens it.
  *
- *   GET /live-report/:key/:report        the sheets (registrations | youth)
+ *   GET /live-report/:key/:report        the sheets (registrations | youth | accommodation)
  *   GET /live-report/:key/:report/xlsx   the same as an Excel file, built now
  *   GET /admin/report-link               the link, for admins to copy
  */
@@ -17,6 +17,7 @@ import type { ReportSheet } from "./sheet"
 export const REPORTS = {
   registrations: "All registrations",
   youth: "Youth Convention",
+  accommodation: "Accommodation",
 } as const
 export type ReportId = keyof typeof REPORTS
 

@@ -2,22 +2,18 @@ import {
   RiArrowDownSLine,
   RiArrowUpSLine,
   RiBarChart2Line,
-  RiCheckLine,
   RiCloseLine,
   RiDownload2Line,
-  RiFileCopyLine,
   RiFileExcel2Line,
   RiFilterOffLine,
   RiFullscreenExitLine,
   RiFullscreenLine,
   RiLayoutLeftLine,
   RiListUnordered,
-  RiPhoneLine,
   RiRefreshLine,
   RiSearchLine,
   RiSubtractLine,
   RiAddLine,
-  RiWhatsappLine,
 } from "@remixicon/react"
 import { cn } from "cn"
 import * as React from "react"
@@ -51,7 +47,6 @@ import {
   findCells,
   fitColumn,
   headings,
-  isMobile,
   sheetDataRows,
   visibleRows,
   type CellPos,
@@ -77,7 +72,7 @@ import { ApiError } from "@/lib/api"
  * asks search engines not to index it and never sends its address on.
  */
 
-type SheetView = { filters: Filters; sort: Sort | null; freeze?: Freeze }
+type SheetView = { filters: Filters; sort: Sort | null; freeze?: Freeze; folded?: number[] }
 const EMPTY_VIEW: SheetView = { filters: {}, sort: null }
 
 /** Frozen rows past this leave too little to scroll on a phone. */
@@ -287,10 +282,13 @@ function Workbook({
   const [sheetsOpen, setSheetsOpen] = React.useState(false)
   const [freezeOpen, setFreezeOpen] = React.useState(false)
 
+  const folded = React.useMemo(() => new Set(view.folded ?? []), [view.folded])
   const rows = React.useMemo(
-    () => visibleRows(sheet, freeze.rows, view.filters, view.sort),
-    [sheet, freeze.rows, view.filters, view.sort]
+    () => visibleRows(sheet, freeze.rows, view.filters, view.sort, folded),
+    [sheet, freeze.rows, view.filters, view.sort, folded]
   )
+  const toggleFold = (row: number) =>
+    setView({ folded: folded.has(row) ? [...folded].filter((r) => r !== row) : [...folded, row] })
   const filteredCols = React.useMemo(
     () => new Set(Object.keys(view.filters).map(Number)),
     [view.filters]
@@ -336,15 +334,12 @@ function Workbook({
   }, [sheetIndex])
 
   const selectedText = selected ? cellText(sheet.rows[selected.row]?.cells[selected.col]) : ""
-  const [copied, setCopied] = React.useState(false)
   const copy = async () => {
     if (!selectedText) return
     try {
       await navigator.clipboard.writeText(selectedText)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
     } catch {
-      // Clipboard refused (no permission): the formula bar's text can still be selected by hand.
+      // Clipboard refused (no permission): nothing to do, the cell's text is on screen.
     }
   }
 
@@ -400,7 +395,8 @@ function Workbook({
     <div
       role="tablist"
       aria-label="Report"
-      className={cn("grid-cols-2 gap-1 rounded-lg bg-muted p-1", className)}
+      // One row of equal tabs, however many reports there are: a third one wraps onto a line of its own otherwise.
+      className={cn("grid-flow-col auto-cols-fr gap-1 rounded-lg bg-muted p-1", className)}
     >
       {(Object.keys(REPORTS) as ReportId[]).map((id) => (
         <button
@@ -535,53 +531,8 @@ function Workbook({
             </div>
           </header>
 
-          {/* The formula bar, then Find and Freeze; side by side when sideways. */}
+          {/* Find and Freeze; side by side when sideways. */}
           <div className="flex flex-col border-b border-border short:flex-row">
-            <div className="flex min-h-10 min-w-0 items-stretch border-b border-border text-xs/relaxed sm:min-h-8 short:min-h-9 short:flex-1 short:border-b-0">
-              <div className="flex w-16 shrink-0 items-center justify-center border-r border-border font-medium tabular-nums short:w-12">
-                {selected ? cellRef(selected.row, selected.col) : ""}
-              </div>
-              <div className="flex shrink-0 items-center border-r border-border px-2 text-muted-foreground italic">
-                fx
-              </div>
-              <div className="flex min-w-0 flex-1 items-center px-2 select-text">
-                <span className="line-clamp-2 break-words short:line-clamp-1">
-                  {selected ? (
-                    selectedText
-                  ) : (
-                    <span className="text-muted-foreground">Tap a cell to see all of it</span>
-                  )}
-                </span>
-              </div>
-              {selectedText && (
-                <div className="flex shrink-0 items-center gap-0.5 pr-1">
-                  {isMobile(selectedText) && (
-                    <>
-                      <a
-                        href={`tel:${selectedText}`}
-                        aria-label={`Call ${selectedText}`}
-                        className={buttonVariants({ variant: "ghost", size: "icon" })}
-                      >
-                        <RiPhoneLine />
-                      </a>
-                      <a
-                        href={`https://wa.me/${selectedText.replace(/\D/g, "")}`}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        aria-label={`WhatsApp ${selectedText}`}
-                        className={buttonVariants({ variant: "ghost", size: "icon" })}
-                      >
-                        <RiWhatsappLine />
-                      </a>
-                    </>
-                  )}
-                  <Button variant="ghost" size="icon" onClick={copy} aria-label="Copy the cell">
-                    {copied ? <RiCheckLine className="text-primary" /> : <RiFileCopyLine />}
-                  </Button>
-                </div>
-              )}
-            </div>
-
             <div className="flex items-center gap-1.5 px-2 py-1.5 short:w-2/5 short:shrink-0 short:border-l short:border-border short:py-1">
               <div className="relative min-w-0 flex-1 sm:max-w-xs short:max-w-none">
                 <RiSearchLine className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground sm:left-2.5 sm:size-3.5" />
@@ -670,6 +621,8 @@ function Workbook({
           onResize={setWidth}
           onFit={fit}
           reveal={reveal}
+          folded={folded}
+          onToggleFold={toggleFold}
         />
       </div>
 
