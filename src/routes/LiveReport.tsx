@@ -406,7 +406,8 @@ function Workbook({
           aria-selected={report === id}
           onClick={() => setParam({ r: id === "registrations" ? "" : id, s: "" })}
           className={cn(
-            "rounded-md px-3 py-1.5 text-xs/relaxed font-medium whitespace-nowrap text-muted-foreground transition-colors short:py-0.5",
+            // Wraps inside its own column: a label that does not fit overlapped the next tab on a narrow screen.
+            "min-w-0 rounded-md px-2 py-1.5 text-center text-xs/relaxed font-medium text-muted-foreground transition-colors short:py-0.5",
             report === id && "bg-background text-foreground shadow-sm"
           )}
         >
