@@ -32,8 +32,8 @@ const arrivedAt = (iso: string) =>
     timeZone: "Asia/Kolkata",
   })
 
-/** VIP guests: VIP-001…, red passes (`/guest`). */
-export const VipGuests = () => <GuestList kind="guest" />
+/** VIP guests: VIP-001…, red passes (`/vip`). */
+export const VipGuests = () => <GuestList kind="vip" />
 /** Guests: GUEST-001…, blue passes (`/guests`). */
 export const Guests = () => <GuestList kind="guest" />
 

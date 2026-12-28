@@ -27,3 +27,14 @@ export function defaultEventDay(now: Date = new Date()): string {
   }).format(now)
   return (EVENT.days as readonly string[]).includes(today) ? today : EVENT.days[0]
 }
+
+/** The event day today in India, or null when today is not one (counting is closed then). */
+export function todayEventDay(now: Date = new Date()): string | null {
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now)
+  return (EVENT.days as readonly string[]).includes(today) ? today : null
+}

@@ -45,6 +45,8 @@ export type EntryPerson = {
 
 export type CheckInResult = {
   status: "counted" | "already"
+  /** When this person was first counted on this day (the same as now, when counted). */
+  firstCountedAt: string
   attendance: AttendanceRow
   person: EntryPerson
 }
@@ -67,11 +69,15 @@ export function useAttendanceDay(day: string) {
   })
 }
 
-/** Counts someone in. Pass the scanned token, or the number typed off the pass. */
+/**
+ * Counts someone in, today. Pass the scanned token, or the number typed off the
+ * pass. The day is the server's, not the phone's: on a day that is not an event
+ * day the server answers COUNTING_CLOSED.
+ */
 export function useCheckIn() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (input: { token?: string; code?: string; day: string }) =>
+    mutationFn: (input: { token?: string; code?: string }) =>
       api.post<CheckInResult>("/attendance/check-in", input),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
   })

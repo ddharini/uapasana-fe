@@ -23,8 +23,8 @@ const timeOf = (iso: string) =>
     timeZone: "Asia/Kolkata",
   })
 
-/** What a VIP pass's QR opens (`/guest-pass/:token`). */
-export const VipPass = () => <GuestPass kind="guest" />
+/** What a VIP pass's QR opens (`/vip-pass/:token`). */
+export const VipPass = () => <GuestPass kind="vip" />
 /** What a guest pass's QR opens (`/guest-pass/:token`). */
 export const GuestPassPage = () => <GuestPass kind="guest" />
 

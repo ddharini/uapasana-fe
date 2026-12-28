@@ -1,4 +1,11 @@
-import { RiArrowLeftLine, RiCameraOffLine, RiCheckboxCircleFill, RiErrorWarningFill, RiUserUnfollowLine } from "@remixicon/react"
+import {
+  RiArrowLeftLine,
+  RiCalendarCloseLine,
+  RiCameraOffLine,
+  RiCheckboxCircleFill,
+  RiErrorWarningFill,
+  RiUserUnfollowLine,
+} from "@remixicon/react"
 import * as React from "react"
 import { Link } from "react-router"
 
@@ -10,7 +17,7 @@ import {
   useCheckIn,
   useUndoCount,
 } from "@/features/attendance/api"
-import { dayLabel, defaultEventDay, timeOf } from "@/features/attendance/format"
+import { dayLabel, timeOf, todayEventDay } from "@/features/attendance/format"
 import { ApiError } from "@/lib/api"
 
 /** A pass's token, as the QR carries it: a bare token, or the entry-pass address. */
@@ -22,57 +29,80 @@ function tokenFrom(scanned: string): string | null {
   return PASS_TOKEN.test(token) ? token : null
 }
 
+/**
+ * How long the camera ignores the same pass after it was read. A pass held up
+ * to the lens is read many times a second; without this the same person would
+ * be shown (and sent to the server) again on every frame.
+ */
+const SAME_PASS_PAUSE_MS = 15_000
+
 type Shown =
-  | { kind: "result"; result: CheckInResult }
+  | { kind: "counted"; result: CheckInResult }
+  | { kind: "already"; result: CheckInResult }
+  | { kind: "invalid" }
   | { kind: "error"; message: string }
-  | { kind: "invalid"; text: string }
 
 /**
- * The gate scanner, for a volunteer's phone. The camera reads the QR on each
- * pass; a counted pass shows the person's name and mandal in green, a second
- * scan that day shows when they were first counted in amber, and anything
- * else is red. The day is chosen at the top and is always on screen, so a
- * scan cannot land on the wrong day. A person whose code will not scan can be
- * counted by typing their number.
+ * The gate scanner, for a volunteer's phone. The day is not chosen here: it is
+ * today, and counting is open only on the event days (the server decides, and
+ * says so if it is closed). A pass is counted once a day:
  *
- * Needs HTTPS (or localhost) for the camera; the server, not this screen,
- * decides every count.
+ * - green: counted in now;
+ * - amber: already counted today, with the time of the first scan — not counted again;
+ * - red: not a valid pass, or not counted (no internet, say).
+ *
+ * A person whose code will not scan can be counted by typing their number.
+ * Needs HTTPS (or localhost) for the camera.
  */
 export function AttendanceScan() {
+  // Today, rechecked every 30 s: a scanner left open past midnight must move to
+  // the next day (or close) with the server, not keep counting on yesterday's label.
+  const [today, setToday] = React.useState(() => todayEventDay())
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setToday(todayEventDay()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const summary = useAttendanceSummary()
-  const [day, setDay] = React.useState<string>(defaultEventDay)
   const [shown, setShown] = React.useState<Shown | null>(null)
   const [typed, setTyped] = React.useState("")
   const [cameraError, setCameraError] = React.useState<string | null>(null)
   const checkIn = useCheckIn()
   const undo = useUndoCount()
   const busy = React.useRef(false)
-  const last = React.useRef<{ text: string; at: number }>({ text: "", at: 0 })
+  const lastPass = React.useRef<{ text: string; at: number }>({ text: "", at: 0 })
   const videoRef = React.useRef<HTMLVideoElement>(null)
   const canvasRef = React.useRef<HTMLCanvasElement>(null)
 
-  const counted = summary.data?.days.find(d => d.day === day)?.counted ?? null
+  const countedToday = today ? (summary.data?.days.find(d => d.day === today)?.counted ?? null) : null
 
   const submit = React.useCallback(
-    async (input: { token?: string; code?: string }, text: string) => {
+    async (input: { token?: string; code?: string }) => {
       if (busy.current) return
       busy.current = true
       try {
-        const result = await checkIn.mutateAsync({ ...input, day })
-        setShown({ kind: "result", result })
+        const result = await checkIn.mutateAsync(input)
+        setShown({ kind: result.status, result })
       } catch (error) {
-        const message =
-          error instanceof ApiError ? error.message : "No internet. Scan the pass again."
-        if (error instanceof ApiError && error.status === 404 && input.token) {
-          setShown({ kind: "invalid", text })
+        if (error instanceof ApiError && error.status === 401) {
+          setShown({ kind: "error", message: "Your sign-in has ended. Sign in again, then scan." })
+        } else if (error instanceof ApiError && error.status === 404 && input.token) {
+          setShown({ kind: "invalid" })
+        } else if (error instanceof ApiError && error.code === "COUNTING_CLOSED") {
+          setShown({ kind: "error", message: error.message })
         } else {
-          setShown({ kind: "error", message })
+          setShown({
+            kind: "error",
+            message:
+              error instanceof ApiError
+                ? error.message
+                : "No internet. The pass was not counted: scan it again.",
+          })
         }
       } finally {
         busy.current = false
       }
     },
-    [checkIn, day]
+    [checkIn]
   )
 
   // The latest submit, for the camera loop, which is started once.
@@ -82,6 +112,9 @@ export function AttendanceScan() {
   }, [submit])
 
   React.useEffect(() => {
+    // Counting is closed today: no camera at all. The server would refuse anyway.
+    if (!today) return
+
     let stream: MediaStream | null = null
     let frame = 0
     let stopped = false
@@ -122,11 +155,15 @@ export function AttendanceScan() {
           const image = context.getImageData(0, 0, width, height)
           const code = jsQR(image.data, width, height, { inversionAttempts: "dontInvert" })
           const now = Date.now()
-          if (code && !busy.current && (code.data !== last.current.text || now - last.current.at > 4000)) {
-            last.current = { text: code.data, at: now }
+          const same =
+            code !== null &&
+            code.data === lastPass.current.text &&
+            now - lastPass.current.at < SAME_PASS_PAUSE_MS
+          if (code && !same && !busy.current) {
+            lastPass.current = { text: code.data, at: now }
             const token = tokenFrom(code.data)
-            if (token) void submitRef.current({ token }, code.data)
-            else setShown({ kind: "invalid", text: code.data })
+            if (token) void submitRef.current({ token })
+            else setShown({ kind: "invalid" })
           }
         }
         frame = requestAnimationFrame(scan)
@@ -140,14 +177,14 @@ export function AttendanceScan() {
       cancelAnimationFrame(frame)
       stream?.getTracks().forEach(track => track.stop())
     }
-  }, [])
+  }, [today])
 
   const typedSubmit = (event: React.FormEvent) => {
     event.preventDefault()
     const code = typed.trim().toUpperCase()
     if (!code) return
     setTyped("")
-    void submit({ code }, code)
+    void submit({ code })
   }
 
   return (
@@ -160,72 +197,70 @@ export function AttendanceScan() {
         <span className="text-sm font-medium">{EVENT.name}</span>
       </header>
 
-      <div className="flex gap-2 overflow-x-auto px-4 pt-3" role="radiogroup" aria-label="Day">
-        {EVENT.days.map(d => (
-          <button
-            key={d}
-            type="button"
-            role="radio"
-            aria-checked={d === day}
-            onClick={() => {
-              setDay(d)
-              setShown(null)
-            }}
-            className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${
-              d === day ? "bg-white text-neutral-950" : "bg-white/10 text-white"
-            }`}
-          >
-            {dayLabel(d)}
-          </button>
-        ))}
-      </div>
-      <p className="px-4 pt-2 text-sm text-white/70 tabular-nums">
-        Counted on this day: <span className="font-semibold text-white">{counted ?? "…"}</span>
-      </p>
+      {today ? (
+        <>
+          <p className="px-4 pt-3 text-sm font-semibold">Counting today · {dayLabel(today)}</p>
+          <p className="px-4 pt-1 text-sm text-white/70 tabular-nums">
+            Counted today: <span className="font-semibold text-white">{countedToday ?? "…"}</span>
+          </p>
 
-      <div className="relative mx-4 mt-3 aspect-square overflow-hidden rounded-xl bg-black">
-        <video ref={videoRef} playsInline muted className="size-full object-cover" />
-        <canvas ref={canvasRef} className="hidden" />
-        <div className="pointer-events-none absolute inset-8 rounded-lg border-2 border-white/60" />
-        {cameraError && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-sm">
-            <RiCameraOffLine className="size-10 text-white/70" />
-            {cameraError}
+          <div className="relative mx-4 mt-3 aspect-square overflow-hidden rounded-xl bg-black">
+            <video ref={videoRef} playsInline muted className="size-full object-cover" />
+            <canvas ref={canvasRef} className="hidden" />
+            <div className="pointer-events-none absolute inset-8 rounded-lg border-2 border-white/60" />
+            {cameraError && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-sm">
+                <RiCameraOffLine className="size-10 text-white/70" />
+                {cameraError}
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      ) : (
+        <div className="flex flex-col items-center gap-3 px-6 pt-10 text-center">
+          <RiCalendarCloseLine className="size-14 text-white/70" />
+          <p className="font-heading text-2xl font-semibold">Counting is closed today</p>
+          <p className="max-w-sm text-sm/relaxed text-white/70">
+            Passes are counted on the event days only: {dayLabel(EVENT.days[0])} to{" "}
+            {dayLabel(EVENT.days[EVENT.days.length - 1])}, {EVENT.days[0].slice(0, 4)}.
+          </p>
+        </div>
+      )}
 
       <div className="flex flex-1 flex-col gap-4 p-4">
         {checkIn.isPending && <p className="text-sm text-white/70">Counting…</p>}
 
-        {shown?.kind === "result" && (
+        {shown?.kind === "counted" && (
           <Outcome
-            tone={shown.result.status === "counted" ? "ok" : "again"}
-            title={shown.result.status === "counted" ? "Counted in" : "Already counted"}
+            tone="ok"
+            title="Counted in"
+            name={shown.result.person.name}
+            detail={[shown.result.person.code, shown.result.person.mandal]}
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-white/40 bg-transparent text-white hover:bg-white/10"
+                disabled={undo.isPending}
+                onClick={() => {
+                  undo.mutate(shown.result.attendance.id, { onSuccess: () => setShown(null) })
+                }}
+              >
+                Undo this count
+              </Button>
+            }
+          />
+        )}
+        {shown?.kind === "already" && (
+          <Outcome
+            tone="again"
+            title="Already counted today — not counted again"
             name={shown.result.person.name}
             detail={[
               shown.result.person.code,
               shown.result.person.mandal,
-              shown.result.status === "already"
-                ? `First counted ${timeOf(shown.result.attendance.scannedAt)}`
-                : null,
+              `First counted today at ${timeOf(shown.result.firstCountedAt)}`,
             ]}
-            action={
-              shown.result.status === "counted" ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="border-white/40 bg-transparent text-white hover:bg-white/10"
-                  disabled={undo.isPending}
-                  onClick={() => {
-                    const id = shown.result.attendance.id
-                    undo.mutate(id, { onSuccess: () => setShown(null) })
-                  }}
-                >
-                  Undo this count
-                </Button>
-              ) : null
-            }
           />
         )}
         {shown?.kind === "invalid" && (
@@ -240,24 +275,31 @@ export function AttendanceScan() {
           <Outcome tone="no" title="Not counted" name={shown.message} detail={[]} />
         )}
 
-        <form onSubmit={typedSubmit} className="mt-auto flex flex-col gap-2">
-          <label htmlFor="typed-code" className="text-sm text-white/80">
-            Or type the number on the pass (for example DM-0142)
-          </label>
-          <div className="flex gap-2">
-            <input
-              id="typed-code"
-              value={typed}
-              onChange={e => setTyped(e.target.value)}
-              autoCapitalize="characters"
-              autoComplete="off"
-              className="h-11 min-w-0 flex-1 rounded-md bg-white px-3 font-mono text-base text-neutral-950"
-            />
-            <Button type="submit" size="lg" disabled={!typed.trim() || checkIn.isPending} className="bg-white text-neutral-950 hover:bg-white/90">
-              Count in
-            </Button>
-          </div>
-        </form>
+        {today && (
+          <form onSubmit={typedSubmit} className="mt-auto flex flex-col gap-2">
+            <label htmlFor="typed-code" className="text-sm text-white/80">
+              Or type the number on the pass (for example DM-0142)
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="typed-code"
+                value={typed}
+                onChange={e => setTyped(e.target.value)}
+                autoCapitalize="characters"
+                autoComplete="off"
+                className="h-11 min-w-0 flex-1 rounded-md bg-white px-3 font-mono text-base text-neutral-950"
+              />
+              <Button
+                type="submit"
+                size="lg"
+                disabled={!typed.trim() || checkIn.isPending}
+                className="bg-white text-neutral-950 hover:bg-white/90"
+              >
+                Count in
+              </Button>
+            </div>
+          </form>
+        )}
       </div>
     </main>
   )
@@ -276,12 +318,17 @@ function Outcome({
   detail: (string | null)[]
   action?: React.ReactNode
 }) {
-  const colour = { ok: "bg-emerald-600", again: "bg-amber-500 text-neutral-950", no: "bg-red-600" }[tone]
-  const Icon = tone === "ok" ? RiCheckboxCircleFill : tone === "again" ? RiUserUnfollowLine : RiErrorWarningFill
+  const colour = {
+    ok: "bg-emerald-600",
+    again: "bg-amber-500 text-neutral-950",
+    no: "bg-red-600",
+  }[tone]
+  const Icon =
+    tone === "ok" ? RiCheckboxCircleFill : tone === "again" ? RiUserUnfollowLine : RiErrorWarningFill
   return (
-    <section className={`flex flex-col gap-2 rounded-xl p-4 ${colour}`} aria-live="assertive">
+    <section className={`flex flex-col gap-2 rounded-xl p-4 ${colour}`} role="status" aria-live="assertive">
       <div className="flex items-center gap-2">
-        <Icon className="size-6" />
+        <Icon className="size-6 shrink-0" />
         <span className="font-heading text-xl font-semibold">{title}</span>
       </div>
       <p className="text-lg font-semibold text-balance">{name}</p>
