@@ -19,6 +19,8 @@ export type Permission =
   | "registrations.edit"
   | "registrations.status"
   | "registrations.vouch"
+  | "vip.manage"
+  | "guests.manage"
   | "vastra.view"
   | "vastra.delete"
   | "accommodation.view"

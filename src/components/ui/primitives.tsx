@@ -53,6 +53,11 @@ const badgeVariants = cva(
         warning: "border-transparent bg-amber-500/15 text-amber-700 dark:text-amber-400",
         // Outlined and tinted: a service someone asked for (pickup, drop).
         info: "border-sky-600/40 bg-sky-500/10 text-sky-800 dark:border-sky-400/40 dark:text-sky-300",
+        // A VIP guest: the same red as their printed pass, so the badge on a
+        // screen and the card in someone's hand read as one thing.
+        vip: "border-transparent bg-red-600 text-white dark:bg-red-500",
+        // A guest: their pass's blue, never to be mistaken for a VIP's red.
+        guest: "border-transparent bg-blue-600 text-white dark:bg-blue-500",
       },
     },
     defaultVariants: { variant: "default" },

@@ -71,6 +71,10 @@ const Registrations = page(
   "Registrations"
 )
 const Schedule = page(() => import("@/routes/Schedule"), "Schedule")
+const VipGuests = page(() => import("@/routes/GuestList"), "VipGuests")
+const Guests = page(() => import("@/routes/GuestList"), "Guests")
+const VipPass = page(() => import("@/routes/GuestPass"), "VipPass")
+const GuestPassPage = page(() => import("@/routes/GuestPass"), "GuestPassPage")
 const WhatsApp = page(() => import("@/routes/WhatsApp"), "WhatsApp")
 const SendMessages = page(() => import("@/routes/SendMessages"), "SendMessages")
 const NewMessage = page(() => import("@/routes/NewMessage"), "NewMessage")
@@ -166,6 +170,12 @@ export function App() {
                 link the 4 pm WhatsApp message carries (src/features/live-report).
                 The key in it is what opens it. */}
             <Route path="/live-report/:key" element={<LiveReport />} />
+            {/* Public: what a VIP pass's QR code opens — a volunteer at the
+                gate scans it with their phone's camera, no login. The signed
+                token in it is what makes it real (src/features/guests). The
+                same page in blue for Guests, at /guest-pass. */}
+            <Route path="/vip-pass/:token" element={<VipPass />} />
+            <Route path="/guest-pass/:token" element={<GuestPassPage />} />
             {/* Full screen, outside the desk's layout: the Report App has its
                 own header and bottom bar, like an app on the phone. */}
             <Route
@@ -215,6 +225,22 @@ export function App() {
                 element={
                   <RequirePermission permission="registrations.edit">
                     <EditRegistration />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="vip"
+                element={
+                  <RequirePermission permission="vip.manage">
+                    <VipGuests />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="guests"
+                element={
+                  <RequirePermission permission="guests.manage">
+                    <Guests />
                   </RequirePermission>
                 }
               />

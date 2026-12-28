@@ -18,6 +18,8 @@ import {
   RiShieldUserLine,
   RiShirtLine,
   RiSparkling2Line,
+  RiUserHeartLine,
+  RiVipCrownLine,
   RiWhatsappLine,
 } from "@remixicon/react"
 import { useQueryClient } from "@tanstack/react-query"
@@ -77,6 +79,20 @@ const NAV: NavItem[] = [
  * on a phone.
  */
 const EXTRA_NAV: NavItem[] = [
+  {
+    to: "/vip",
+    label: "VIP guests",
+    short: "VIP",
+    icon: RiVipCrownLine,
+    permission: "vip.manage",
+  },
+  {
+    to: "/guests",
+    label: "Guests",
+    short: "Guests",
+    icon: RiUserHeartLine,
+    permission: "guests.manage",
+  },
   {
     to: "/vastra",
     label: "Outfits",
