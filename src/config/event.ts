@@ -78,7 +78,6 @@ export const MANDAL_GROUPS = [
       "Barasadi",
       "Morbi",
       "Dhari",
-      "Dhari College",
       "Bhingrad",
       "Manavadar",
       "Rajkot",
