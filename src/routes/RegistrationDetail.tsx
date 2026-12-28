@@ -24,6 +24,7 @@ import {
   useRegistrationIds,
   type HeldId,
 } from "@/features/accommodation/api"
+import { EntryPassButton } from "@/features/attendance/EntryPassDialog"
 import { Contact } from "@/features/accommodation/components"
 import type { AccommodationData } from "@/features/accommodation/types"
 import { ID_DOC_TYPES } from "@/features/coordinator/api"
@@ -311,6 +312,15 @@ export function RegistrationDetail() {
                     {isSevak(r, m) && (
                       <Badge variant="info">Swayam Sevak · early seva</Badge>
                     )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <EntryPassButton
+                      registrationId={r.id}
+                      memberId={m.id}
+                      name={m.fullName}
+                      code={m.code ?? null}
+                      mandal={r.mandal}
+                    />
                   </div>
                   <div className="flex flex-wrap items-center gap-x-1.5 text-2xs/relaxed text-muted-foreground tabular-nums">
                     <span>{GENDERS[m.gender]}</span>

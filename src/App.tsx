@@ -73,6 +73,9 @@ const Registrations = page(
 const Schedule = page(() => import("@/routes/Schedule"), "Schedule")
 const VipGuests = page(() => import("@/routes/GuestList"), "VipGuests")
 const Guests = page(() => import("@/routes/GuestList"), "Guests")
+const Attendance = page(() => import("@/routes/Attendance"), "Attendance")
+const AttendanceScan = page(() => import("@/routes/AttendanceScan"), "AttendanceScan")
+const EntryPass = page(() => import("@/routes/EntryPass"), "EntryPass")
 const VipPass = page(() => import("@/routes/GuestPass"), "VipPass")
 const GuestPassPage = page(() => import("@/routes/GuestPass"), "GuestPassPage")
 const WhatsApp = page(() => import("@/routes/WhatsApp"), "WhatsApp")
@@ -176,6 +179,20 @@ export function App() {
                 same page in blue for Guests, at /guest-pass. */}
             <Route path="/vip-pass/:token" element={<VipPass />} />
             <Route path="/guest-pass/:token" element={<GuestPassPage />} />
+            {/* Public: what a person's entry-pass QR opens. Reads the person's
+                details afresh on each scan; counts no one (src/features/attendance). */}
+            <Route path="/entry-pass/:token" element={<EntryPass />} />
+            {/* Full screen for a volunteer's phone at the gate: the camera scanner. */}
+            <Route
+              path="/attendance/scan"
+              element={
+                <RequireAuth>
+                  <RequirePermission permission="attendance.scan">
+                    <AttendanceScan />
+                  </RequirePermission>
+                </RequireAuth>
+              }
+            />
             {/* Full screen, outside the desk's layout: the Report App has its
                 own header and bottom bar, like an app on the phone. */}
             <Route
@@ -225,6 +242,14 @@ export function App() {
                 element={
                   <RequirePermission permission="registrations.edit">
                     <EditRegistration />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="attendance"
+                element={
+                  <RequirePermission permission="attendance.view">
+                    <Attendance />
                   </RequirePermission>
                 }
               />

@@ -19,6 +19,7 @@ import {
   RiShirtLine,
   RiSparkling2Line,
   RiUserHeartLine,
+  RiQrScanLine,
   RiVipCrownLine,
   RiWhatsappLine,
 } from "@remixicon/react"
@@ -79,6 +80,13 @@ const NAV: NavItem[] = [
  * on a phone.
  */
 const EXTRA_NAV: NavItem[] = [
+  {
+    to: "/attendance",
+    label: "Attendance",
+    short: "Count",
+    icon: RiQrScanLine,
+    permission: "attendance.view",
+  },
   {
     to: "/vip",
     label: "VIP guests",
