@@ -395,8 +395,8 @@ function Workbook({
     <div
       role="tablist"
       aria-label="Report"
-      // One row of equal tabs, however many reports there are: a third one wraps onto a line of its own otherwise.
-      className={cn("grid-flow-col auto-cols-fr gap-1 rounded-lg bg-muted p-1", className)}
+      // Two columns on a phone, so a long word like "registrations" or "Accommodation" has room and does not run into the next tab; one row of equal tabs from `sm` up.
+      className={cn("grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 sm:grid-cols-none sm:grid-flow-col sm:auto-cols-fr", className)}
     >
       {(Object.keys(REPORTS) as ReportId[]).map((id) => (
         <button
